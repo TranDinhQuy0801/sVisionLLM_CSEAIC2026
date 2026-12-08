@@ -1,2 +1,10 @@
-context/
 .venv/
+.venv-*/
+data/
+outputs/
+__pycache__/
+*.pyc
+.DS_Store
+.ipynb_checkpoints/
+*.safetensors
+wandb/
