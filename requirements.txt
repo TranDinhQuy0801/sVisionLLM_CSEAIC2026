@@ -1,0 +1,44 @@
+# sVisionLLM_CSEAIC2026 — dependencies
+# Python 3.12. Cài: uv pip install -r requirements.txt
+# Các gói đánh dấu `sys_platform == "linux"` chỉ chạy trên GPU NVIDIA (Colab/Kaggle/server);
+# trên Mac chúng được bỏ qua, chỉ dùng để chạy scorer, xử lý dữ liệu, suy luận thử.
+
+# --- Core ---
+torch>=2.5
+torchvision
+transformers>=4.57
+accelerate
+peft
+datasets
+huggingface_hub
+safetensors
+
+# --- Fine-tune (theo notebook baseline của BTC: Unsloth + TRL SFT, QLoRA 4-bit) ---
+trl
+bitsandbytes; sys_platform == "linux"
+unsloth; sys_platform == "linux"
+unsloth_zoo; sys_platform == "linux"
+
+# --- Xử lý ảnh / input cho Qwen2-VL ---
+pillow
+qwen-vl-utils
+
+# --- Scorer chính thức (Levenshtein + Hungarian matching) ---
+numpy
+scipy
+rapidfuzz
+
+# --- Sinh dữ liệu tổng hợp 30 chủ đề (Faker + Jinja2 render HTML -> ảnh) ---
+faker
+jinja2
+playwright        # sau khi cài: playwright install chromium
+
+# --- Tiện ích ---
+pyyaml
+tqdm
+jupyter
+ipykernel
+
+# --- vLLM: dùng để kiểm tra nạp LoRA đúng cách BTC chấm (--enable-lora) ---
+# vLLM ghim phiên bản torch riêng, dễ xung đột với Unsloth -> cài ở môi trường TÁCH RIÊNG:
+#   uv venv .venv-vllm && uv pip install vllm
