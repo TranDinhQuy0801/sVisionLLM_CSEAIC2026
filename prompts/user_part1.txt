@@ -1,0 +1,3 @@
+Hãy trích xuất thông tin từ ảnh tài liệu theo đúng JSON Schema sau:
+{schema}
+Chỉ trả về JSON hợp lệ.

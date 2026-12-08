@@ -1,0 +1,1 @@
+Hãy trích xuất toàn bộ thông tin tài liệu trong ảnh thành JSON theo đúng bộ quy tắc. Chỉ trả về JSON hợp lệ.
