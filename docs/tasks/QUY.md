@@ -146,3 +146,43 @@ rồi đặt `user_prompt_aug: 0.3` trong config mới.
 | `UnslothVisionDataCollator` báo lỗi tham số | `pip install -U unsloth unsloth_zoo` |
 | Merge báo không tìm thấy base | Thêm `--base Qwen/Qwen3-VL-2B-Instruct` |
 | Điểm local cao, leaderboard thấp | Nghi user prompt khác → Run 2a; nghi ảnh thật khác synth → tăng nhiễu/đa dạng bố cục |
+
+---
+
+## Run 2 (10/12) · synth_v2 + LoRA thị giác (D-013, D-014)
+
+**Tối 09/12 · trên Mac**
+```bash
+# 1. Probe chẩn đoán model v1 (≈ 1.200 bản ghi, cần mạng cho font viết tay)
+python -m src.data.probes --out data/probes --n 4
+python -m src.data.qc data/probes/records.jsonl
+open data/probes/images/occl_* data/probes/images/handwriting_* data/probes/images/photo_*   # tự xem bằng mắt
+# 2. Sinh thử synth_v2 nhỏ để soi ảnh trước khi sinh thật
+python -m src.data.build --out data/synth_v2_try --n-train 5 --n-val 0 --seed 2027 --preset v2
+```
+Soi kỹ ảnh `occlude`: giá trị bị che phải KHÔNG đọc được, nhãn bên cạnh phải còn đọc được.
+
+**Colab (L4) · chấm probe v1**
+```bash
+python -m src.infer.vllm_infer --model AshieTran/svlm-doc-v1 --data data/probes/records.jsonl --out outputs/preds/run1_probes.jsonl
+python -m src.eval.probe_report --pred outputs/preds/run1_probes.jsonl --data data/probes/records.jsonl --out outputs/reports/run1_probes.md
+```
+
+**Sáng 10/12 · sinh synth_v2 thật** (sau khi gộp domain của Long; `--domain-weights` theo kết quả probe/chủ đề yếu)
+```bash
+python -m src.data.build --out data/synth_v2 --n-train 150 --n-val 6 --seed 2027 --preset v2 \
+  --domain-weights '{"bien_nhan_dat_coc": 1.3, "hop_dong_lao_dong": 1.3}'
+python -m src.data.qc data/synth_v2/records.jsonl
+python -m src.data.split --sources data/synth_v2/records.jsonl --out data/splits_v2
+```
+Val chấm vẫn là `data/splits/val.jsonl` cũ (md5 `1d72ac0f…`) + `data/probes` + REAL_VAL của Thọ.
+
+**Colab · train**
+```bash
+python -m src.train.sft --config configs/run2_qwen3vl2b.yaml --check-only   # dòng [lora] phải đủ 4 vùng
+python -m src.train.sft --config configs/run2_qwen3vl2b.yaml --overfit 16
+python -m src.train.sft --config configs/run2_qwen3vl2b.yaml
+```
+OOM → đặt `train.per_device_bs: 2` (accum tự tăng, effective bs giữ 16).
+
+**Điều kiện nộp run2** (tin nhắn phổ biến 09/12): REAL_VAL ≥ v1 + 3 điểm · pure_json ≥ 99,5% · val cũ không tụt > 2 điểm · probe không tụt so với v1 · check_submission PASS. Không đạt → lượt cuối nộp lại `svlm-doc-v1`.

@@ -68,6 +68,28 @@ Ghi theo dạng: **bối cảnh → quyết định → lý do → khi nào xem 
 - **Quyết định:** Thêm 3 trường gây nhiễu chung vào mọi tài liệu P1; kiểu cột bảng ngẫu nhiên `"string"`/`"string | null"`; 40% hóa đơn in nhiệt ghi đơn vị trong ô bảng; thêm từ đồng nghĩa `tax_id`, `customer_phone`; đổi nhãn SĐT ở biên nhận đặt cọc (hết lỗi trùng key với "Điện thoại" ở đầu trang: 3 ảnh bị loại trước đó).
 - **Hệ quả:** synth_v1 sinh lại trước khi train lần đầu → md5 val mới.
 
+## D-013 · synth_v2: dữ liệu có kiểm soát + negative cục bộ (gợi ý BTC)
+- **Ngày:** 09/12/2026 · **Trạng thái:** Đã chốt
+- **Bối cảnh:** LB dev_quick_50 = 84,41%, chung_khao = 82,54% trong khi val tự sinh = 96,4% → lệch phân phối có hệ thống (B1). BTC gợi ý: data train có kiểm soát, tránh học lan man; bổ sung negative (ảnh lóa, mờ, ô trống); LoRA ViT + merger.
+- **Quyết định:** `build.py --preset v2`:
+  - Negative cục bộ (`src/data/occlude.py`, 20% ảnh): che 1–3 giá trị bằng lóa/nhòe/mực → nhãn trường đó = `null` (key vẫn còn vì nhãn vẫn đọc được). Chỉ che giá trị xuất hiện đúng 1 lần trên trang; giữ ≥ 2 trường đọc được; che số tiền → bỏ `is_total_valid`.
+  - Negative toàn phần 7% (thêm loại "cháy sáng toàn trang") và **thêm bản ghi P1** (mọi trường null, bảng = `[]`).
+  - 45% ảnh hard đi nhánh ảnh chụp điện thoại (phối cảnh mạnh, bóng đổ, mờ chuyển động); 10% ảnh co về 520–720 px; 12% ảnh có giá trị viết tay mực xanh (font web).
+  - `is_total_valid` 50/50, độ lệch tổng in sai trải 1–500 bước.
+  - `--domain-weights` để tăng mẫu cho chủ đề yếu (kiểm soát phân phối theo kết quả probe).
+- **Đo trước khi tin:** `src/data/probes.py` (17 probe, mỗi probe đổi đúng 1 yếu tố) + `src/eval/probe_report.py` (Δ ghép cặp so với `clean`).
+- **Hệ quả:** Renderer bọc mỗi giá trị trong `<span class="v">` (không đổi hình ảnh) để lấy tọa độ; record có thêm trường phụ `aug`.
+
+## D-014 · LoRA cho ViT + merger + deepstack merger, LR thị giác 0.25×, 1 epoch
+- **Ngày:** 09/12/2026 · **Trạng thái:** Chờ kiểm `--check-only` trên GPU
+- **Quyết định:** `configs/run2_qwen3vl2b.yaml`: `lora.vision: true`, `target_regex` liệt kê tường minh q/k/v/o/gate/up/down của LLM, qkv/proj/linear_fc1/linear_fc2 của ViT, linear_fc1/2 của `visual.merger` và `visual.deepstack_merger_list.*`. `sft.py` in số module LoRA theo vùng và DỪNG nếu bật vision mà thiếu vùng nào. LR phần thị giác = `vision_lr_mult` × lr (param group riêng). Train 1 epoch.
+- **Lý do:** Model v1 chỉ học viết JSON, cách "nhìn" vẫn của model gốc; điểm yếu nghi ngờ nằm ở ảnh thật (chụp, mờ, viết tay). LR thấp cho ViT để không phá đặc trưng pretrain. 1 epoch vì v1 2 epoch học thuộc template (loss 0,0007).
+- **Ràng buộc:** merge xong số tham số không đổi (LoRA hòa vào trọng số gốc) → vẫn 2,13B.
+
+## D-015 · Alignment (DPO/GRPO) hoãn
+- **Ngày:** 09/12/2026 · **Trạng thái:** Đã chốt cho Vòng 1
+- **Lý do:** Vòng 1 đóng 11/12, chỉ kịp 1 vòng SFT. GRPO với VLM phải sinh nhiều output/ảnh, chậm và khó ổn định. DPO (chosen = GT, rejected = output sai của chính model) chỉ làm nếu SFT v2 xong và còn thời gian sáng 11/12. Vòng 2 dùng lại model lượt nộp cuối Vòng 1.
+
 ---
 
 ## Trạng thái kiểm thử
@@ -76,7 +98,9 @@ Ghi theo dạng: **bối cảnh → quyết định → lý do → khi nào xem 
 | `src/data/*` | Build 12 chủ đề, 0 bản ghi bị QC loại; QC độc lập PASS; scorer GT-vs-GT: P1 = 1.000, P2 = 0.991 (trần do bất đối xứng `null` của scorer, xem 00_PROBLEM_ANALYSIS) | Chạy trên Mac (font khác) |
 | `src/prompting.py` | Dựng hội thoại, co ảnh | Với processor Qwen3-VL thật |
 | `src/train/merge.py` | Bước hậu xử lý (preprocessor, chat template, generation config, đếm tham số) trên repo giả | Merge thật (cần tải model) |
-| `src/train/sft.py` | Cú pháp | **Toàn bộ trên GPU**: chạy `--check-only` rồi `--overfit 16` trước khi train thật |
+| `src/data/occlude.py`, `probes.py`, `build.py --preset v2` | Chạy với renderer giả: QC PASS (708 bản ghi probe, 528 bản ghi v2); nhãn null đúng trường bị che; `is_total_valid` 37/34 | Render Playwright thật trên Mac (font web cần mạng) |
+| `src/train/sft.py` | Cú pháp; regex LoRA khớp đúng tên module Qwen3-VL (kiểm bằng tên mẫu) | **Toàn bộ trên GPU**: chạy `--check-only` rồi `--overfit 16` trước khi train thật |
 
 ## Nhật ký
 - 09/12/2026: khởi tạo khi triển khai data → train → merge.
+- 09/12/2026 tối: LB 84,41 / 82,54 → D-013 (synth_v2, probes), D-014 (LoRA thị giác), D-015 (hoãn alignment).

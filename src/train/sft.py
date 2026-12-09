@@ -21,6 +21,44 @@ import yaml
 from src.prompting import build_messages, load_image, load_prompts, load_records
 
 
+def lora_coverage(model) -> "Counter":
+    """Đếm module mang LoRA theo vùng: language / vision.blocks (ViT) / vision.merger / vision.deepstack_merger."""
+    from collections import Counter
+    cov = Counter()
+    for name, mod in model.named_modules():
+        if not getattr(mod, "lora_A", None):
+            continue
+        if "deepstack_merger" in name:
+            cov["vision.deepstack_merger"] += 1
+        elif ".merger." in name:
+            cov["vision.merger"] += 1
+        elif "visual" in name:
+            cov["vision.blocks"] += 1
+        else:
+            cov["language"] += 1
+    return cov
+
+
+def build_optimizer(model, tcfg: dict, lcfg: dict):
+    """LR riêng cho LoRA phần thị giác (lora.vision_lr_mult × lr). None = để Trainer tự tạo như cũ."""
+    mult = float(lcfg.get("vision_lr_mult", 1.0))
+    if not lcfg.get("vision", False) or mult == 1.0:
+        return None
+    import torch
+    lr, wd = float(tcfg["lr"]), float(tcfg.get("weight_decay", 0.01))
+    vis = [p for n, p in model.named_parameters() if p.requires_grad and "visual" in n]
+    oth = [p for n, p in model.named_parameters() if p.requires_grad and "visual" not in n]
+    groups = [{"params": oth, "lr": lr}, {"params": vis, "lr": lr * mult}]
+    if "8bit" in tcfg.get("optim", "adamw_8bit"):
+        import bitsandbytes as bnb
+        opt = bnb.optim.AdamW8bit(groups, lr=lr, weight_decay=wd)
+    else:
+        opt = torch.optim.AdamW(groups, lr=lr, weight_decay=wd)
+    n_v, n_o = sum(p.numel() for p in vis), sum(p.numel() for p in oth)
+    print(f"[optim] LoRA ngôn ngữ {n_o / 1e6:.1f}M tham số @ lr={lr:g} · thị giác {n_v / 1e6:.1f}M @ lr={lr * mult:g}")
+    return opt
+
+
 class LazyConvDataset:
     """Đọc ảnh khi cần (không giữ hàng nghìn ảnh trong RAM)."""
 
@@ -130,8 +168,7 @@ def main():
                 pass
         print(f"[pixels] image processor size = {getattr(ip, 'size', None)}")
 
-    model = FastVisionModel.get_peft_model(
-        model,
+    peft_kw = dict(
         finetune_vision_layers=lcfg.get("vision", False),
         finetune_language_layers=lcfg.get("language", True),
         finetune_attention_modules=lcfg.get("attention", True),
@@ -139,6 +176,16 @@ def main():
         r=lcfg["r"], lora_alpha=lcfg["alpha"], lora_dropout=lcfg.get("dropout", 0.0), bias="none",
         use_rslora=lcfg.get("rslora", False), random_state=tcfg.get("seed", 3407),
     )
+    if lcfg.get("target_regex"):  # chỉ định module tường minh (vd để chắc chắn có merger/deepstack, D-014)
+        peft_kw["target_modules"] = lcfg["target_regex"]
+    model = FastVisionModel.get_peft_model(model, **peft_kw)
+    cov = lora_coverage(model)
+    print(f"[lora] số module có LoRA theo vùng: {dict(cov)}")
+    if lcfg.get("vision", False):
+        missing = [a for a in ("vision.blocks", "vision.merger", "vision.deepstack_merger") if not cov.get(a)]
+        if missing:
+            raise SystemExit(f"[lora] bật vision nhưng KHÔNG có LoRA ở {missing}. Đặt lora.target_regex "
+                             f"(xem configs/run2_qwen3vl2b.yaml) rồi chạy lại --check-only.")
 
     prompts = load_prompts(cfg.get("prompts_dir", "prompts"))
     recs = load_records(cfg["train_file"])
@@ -190,7 +237,9 @@ def main():
         dataset_text_field="", dataset_kwargs={"skip_prepare_dataset": True},
         max_length=cfg["max_length"], dataloader_num_workers=tcfg.get("num_workers", 2),
     )
-    trainer = SFTTrainer(model=model, tokenizer=processor, data_collator=collator, train_dataset=to_hf_dataset(ds), args=sft_args)
+    opt = build_optimizer(model, tcfg, lcfg)
+    trainer = SFTTrainer(model=model, tokenizer=processor, data_collator=collator, train_dataset=to_hf_dataset(ds),
+                         args=sft_args, optimizers=(opt, None))
     print(f"[train] bs={bs} × accum={accum} · {steps_per_epoch} step/epoch · save mỗi {save_steps} step")
     res = trainer.train()
     print(f"[train] xong sau {res.metrics['train_runtime']:.0f}s · loss cuối {res.metrics.get('train_loss')}")

@@ -31,7 +31,7 @@ Mọi tập dữ liệu (golden, tự sinh, public) đều quy về **một đ�
 | `source` | str | `golden`, `synth_vN`, `mcocr`, ... để lọc/thống kê |
 
 Một ảnh có thể sinh **2 record** (p1 và p2) dùng chung file ảnh.
-Trường phụ được phép (module khác có thể bỏ qua): `split`, `group_id`, `template_variant`, `difficulty_raw` (xem DECISIONS.md D-010).
+Trường phụ được phép (module khác có thể bỏ qua): `split`, `group_id`, `template_variant`, `difficulty_raw`, `aug` (xem DECISIONS.md D-010, D-013).
 Nhãn Phần 2 phải đúng guideline gán nhãn trong `research/` (Long phụ trách).
 
 ## 2. Tách tập
@@ -77,6 +77,8 @@ Mỗi module chỉ giao tiếp qua file theo các mục trên. Chữ ký CLI d�
 | `src/train` | `python -m src.train.sft --config configs/<run>.yaml` | train.jsonl + prompts → `outputs/checkpoints/<run_id>/` | Quý |
 | `src/train` | `python -m src.train.merge --adapter ... --out outputs/merged/<run_id>` | adapter → model 16-bit | Quý |
 | `src/infer` | `python -m src.infer.vllm_infer --model <path\|hf_id> --data data/splits/val.jsonl --temperature 0 --top_p 1 --max_tokens 1024 --out outputs/preds/<run_id>.jsonl` | → predictions (mục 4) | Thọ |
+| `src/data` | `python -m src.data.probes --out data/probes --n 4` | → records chẩn đoán, `source = probe_<tên>` (không dùng để train) | Quý |
+| `src/eval` | `python -m src.eval.probe_report --pred ... --data data/probes/records.jsonl` | → bảng Δ theo probe | Quý |
 | `src/eval` | `python -m src.eval.score --pred ... --data ... --out outputs/scores/<run_id>.json` | → điểm (mục 5) | Thọ |
 | `src/submit` | `python -m src.submit.check_submission <path\|hf_id>` | → PASS/FAIL từng mục | Thọ |
 | `tests/` | `pytest tests/` | | Thọ |
@@ -85,3 +87,4 @@ Mỗi module chỉ giao tiếp qua file theo các mục trên. Chữ ký CLI d�
 ## Nhật ký thay đổi hợp đồng
 - 09/12/2026: khởi tạo.
 - 09/12/2026: thêm trường phụ record (mục 1) và module dùng chung `src/prompting.py` (mục 3).
+- 09/12/2026 tối: thêm trường phụ `aug` (list biến đổi đã áp: `occlude`, `photo`, `lowres`, `hand`); bản ghi P1 cho ảnh negative (mọi trường null, bảng `[]`); module probe (D-013).

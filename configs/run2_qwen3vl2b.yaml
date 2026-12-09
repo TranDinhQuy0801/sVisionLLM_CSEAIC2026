@@ -1,0 +1,47 @@
+# Run 2 (D-013, D-014): synth_v2 + LoRA cả ViT + merger + deepstack merger, 1 epoch.
+# Trước khi train: python -m src.train.sft --config configs/run2_qwen3vl2b.yaml --check-only
+#   → dòng [lora] phải có đủ language / vision.blocks / vision.merger / vision.deepstack_merger.
+run_name: qwen3vl2b_synthv2_vis_r16
+base_model: unsloth/Qwen3-VL-2B-Instruct
+load_in_4bit: auto            # auto: QLoRA 4-bit nếu VRAM < 24 GB (T4), LoRA bf16 nếu ≥ 24 GB
+train_file: data/splits_v2/train.jsonl
+val_file: data/splits/val.jsonl         # vẫn chấm trên val cũ (md5 đã chốt) + probes
+prompts_dir: prompts
+output_root: outputs/checkpoints
+
+pixels:                       # 256..1024 visual tokens (05.2 §3.1) — merge.py ghi cùng giá trị vào preprocessor_config
+  min: 262144                 # 256 * 32 * 32
+  max: 1048576                # 1024 * 32 * 32
+max_length: 3072
+audit_samples: 200            # số mẫu kiểm độ dài token trước khi train
+user_prompt_aug: 0.0          # Run 2a: đặt 0.3 + tạo prompts/user_variants.json
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.0
+  vision: true                # mở LoRA cho ViT + merger (gợi ý BTC). Merge xong số tham số KHÔNG đổi.
+  vision_lr_mult: 0.25        # LR phần thị giác = 0.25 × lr: tránh phá đặc trưng thị giác đã pretrain
+  # Liệt kê module tường minh để chắc chắn merger + deepstack merger có LoRA (tên module Qwen3-VL, transformers 5)
+  target_regex: '.*(language_model.*\.(q_proj|k_proj|v_proj|o_proj|gate_proj|up_proj|down_proj)|visual\.blocks\.\d+\.(attn\.qkv|attn\.proj|mlp\.linear_fc1|mlp\.linear_fc2)|visual\.(merger|deepstack_merger_list\.\d+)\.linear_fc[12])'
+  language: true
+  attention: true
+  mlp: true
+  rslora: false
+
+train:
+  epochs: 1                   # v1: 2 epoch → loss 0.0007, học thuộc template (LB thấp hơn val 13 điểm)
+  lr: 2.0e-4
+  effective_bs: 16
+  per_device_bs: auto         # T4: 2 · 24GB: 4 · ≥40GB: 8
+  warmup_ratio: 0.05
+  weight_decay: 0.01
+  scheduler: cosine
+  optim: adamw_8bit
+  max_grad_norm: 1.0
+  save_every_epoch_frac: 0.5
+  save_total_limit: 3
+  num_workers: 2
+  seed: 3407
+
+report_to: none               # "wandb" nếu muốn theo dõi đường cong loss
