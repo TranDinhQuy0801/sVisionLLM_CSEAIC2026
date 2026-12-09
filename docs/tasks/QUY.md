@@ -153,6 +153,8 @@ rồi đặt `user_prompt_aug: 0.3` trong config mới.
 
 ## Run 2 (10/12) · synth_v2 + LoRA thị giác (D-013, D-014)
 
+> Trên Colab dùng 2 notebook (2 runtime riêng): `notebooks/colab_run2_eval.ipynb` (Phần A: probe v1 — chạy ngay; Phần B/C: so Run 2 với v1 + cổng nộp tự động) và `notebooks/colab_run2_train.ipynb` (dữ liệu → check-only → overfit → train → merge). Các lệnh dưới đây là phiên bản chạy tay.
+
 **Tối 09/12 · trên Mac**
 ```bash
 # 1. Probe chẩn đoán model v1 (≈ 1.200 bản ghi, cần mạng cho font viết tay)

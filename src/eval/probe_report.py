@@ -20,15 +20,8 @@ from src.eval.score import read_jsonl
 PART1, PART2 = "part1_schema_guided", "part2_schema_induction"
 
 
-def main(argv=None):
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--pred", type=Path, required=True)
-    ap.add_argument("--data", type=Path, required=True)
-    ap.add_argument("--out", type=Path, default=None, help="ghi bảng markdown")
-    ap.add_argument("--worst", type=int, default=2, help="số mẫu tệ nhất in ra cho mỗi probe")
-    args = ap.parse_args(argv)
-
-    refs, preds = read_jsonl(args.data), read_jsonl(args.pred)
+def probe_rows(pred_path: Path, data_path: Path) -> list[dict]:
+    refs, preds = read_jsonl(data_path), read_jsonl(pred_path)
     rows = []
     for sid, ref in refs.items():
         gt = json.loads(ref["ground_truth_json"])
@@ -36,14 +29,17 @@ def main(argv=None):
         pred = p.get("pred") if p and isinstance(p.get("pred"), dict) else {}
         fn = scorer.score_part1_sample if ref["task"] == PART1 else scorer.score_part2_sample
         rows.append({"sample_id": sid, "task": ref["task"], "probe": ref["source"].removeprefix("probe_"),
-                     "group_id": ref.get("group_id"), "metrics": fn(pred, gt), "prediction": p,
+                     "group_id": ref.get("group_id"), "metrics": fn(pred, gt), "prediction": p, "gt": gt,
                      "errors": diagnostics.classify_errors(ref["task"], pred, gt, p)})
+    return rows
 
+
+def probe_table(rows: list[dict]) -> list[dict]:
+    """Một dòng mỗi probe: điểm, Δ ghép cặp so với clean, tỉ lệ JSON hỏng/cắt cụt, đếm lỗi."""
     by_probe = defaultdict(list)
     for r in rows:
         by_probe[r["probe"]].append(r)
     clean = {(r["group_id"], r["task"]): r["metrics"]["score"] for r in by_probe.get("clean", [])}
-
     table = []
     for probe, rs in by_probe.items():
         s = scorer.evaluate_predictions(rs)
@@ -63,6 +59,31 @@ def main(argv=None):
             "errors": " ".join(f"{k}={v}" for k, v in sorted(errs.items())),
         })
     table.sort(key=lambda t: t["delta"])
+    return table
+
+
+def total_valid_confusion(rows: list[dict]) -> Counter:
+    tv = Counter()
+    for r in rows:
+        if r["task"] == PART1 and isinstance(r["gt"].get("is_total_valid"), bool):
+            pr = ((r["prediction"] or {}).get("pred") or {}).get("is_total_valid")
+            tv[(r["gt"]["is_total_valid"], pr if isinstance(pr, bool) else "khác")] += 1
+    return tv
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--pred", type=Path, required=True)
+    ap.add_argument("--data", type=Path, required=True)
+    ap.add_argument("--out", type=Path, default=None, help="ghi bảng markdown")
+    ap.add_argument("--worst", type=int, default=2, help="số mẫu tệ nhất in ra cho mỗi probe")
+    args = ap.parse_args(argv)
+
+    rows = probe_rows(args.pred, args.data)
+    table = probe_table(rows)
+    by_probe = defaultdict(list)
+    for r in rows:
+        by_probe[r["probe"]].append(r)
 
     f = lambda x: "  –  " if x is None else f"{x:.3f}"  # noqa: E731
     lines = ["| probe | n | P1 | P2 | Final* | Δ ghép cặp vs clean | JSON hỏng | cắt cụt | lỗi (số mẫu) |",
@@ -77,12 +98,7 @@ def main(argv=None):
     print(report)
 
     # Riêng is_total_valid: model có đoán theo một phía không?
-    tv = Counter()
-    for r in rows:
-        gt = json.loads(refs[r["sample_id"]]["ground_truth_json"])
-        if r["task"] == PART1 and isinstance(gt.get("is_total_valid"), bool):
-            pr = ((r["prediction"] or {}).get("pred") or {}).get("is_total_valid")
-            tv[(gt["is_total_valid"], pr if isinstance(pr, bool) else "khác")] += 1
+    tv = total_valid_confusion(rows)
     if tv:
         n = sum(tv.values())
         acc = (tv[(True, True)] + tv[(False, False)]) / n
