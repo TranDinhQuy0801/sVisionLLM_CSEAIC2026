@@ -62,6 +62,12 @@ Ghi theo dạng: **bối cảnh → quyết định → lý do → khi nào xem 
 - **Bối cảnh:** Môi trường dev của Claude không truy cập được Hugging Face.
 - **Quyết định:** `python -m src.data.golden` chạy trên máy đội → `data/golden/golden.jsonl`; độ khó gốc (vd `L1`) giữ ở `difficulty_raw`, `difficulty` đặt `medium` để qua QC.
 
+## D-012 · Điều chỉnh generator theo 6 golden samples
+- **Ngày:** 09/12/2026 · **Trạng thái:** Đã chốt
+- **Bối cảnh:** Đọc golden.jsonl thấy: P1 của cả 3 golden đều hỏi `bank_swift_code` / `branch_code` / `approver_name` (đáp án null); cột bảng P1 có kiểu `"string"` (không phải `"string | null"`); ô bảng ghi kèm đơn vị (`"70,000 đ"`); MST dùng key `tax_id`; nhãn `SĐT liên hệ` → `customer_phone`.
+- **Quyết định:** Thêm 3 trường gây nhiễu chung vào mọi tài liệu P1; kiểu cột bảng ngẫu nhiên `"string"`/`"string | null"`; 40% hóa đơn in nhiệt ghi đơn vị trong ô bảng; thêm từ đồng nghĩa `tax_id`, `customer_phone`; đổi nhãn SĐT ở biên nhận đặt cọc (hết lỗi trùng key với "Điện thoại" ở đầu trang: 3 ảnh bị loại trước đó).
+- **Hệ quả:** synth_v1 sinh lại trước khi train lần đầu → md5 val mới.
+
 ---
 
 ## Trạng thái kiểm thử
