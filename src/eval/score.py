@@ -2,7 +2,11 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import io
 import json
+import re
+import sys
 from collections import Counter
 from pathlib import Path
 
@@ -10,10 +14,11 @@ from src.eval import diagnostics, scorer
 from src.eval.diagnostics import PART1, PART2
 
 
-def read_jsonl(path: Path) -> dict[str, dict]:
+def read_jsonl(path: Path, *, contents: bytes | None = None) -> dict[str, dict]:
     """Read records in file order, refusing IDs that make the join ambiguous."""
     records = {}
-    with path.open(encoding="utf-8") as stream:
+    stream = path.open(encoding="utf-8") if contents is None else io.StringIO(contents.decode("utf-8"), newline=None)
+    with stream:
         for line_number, line in enumerate(stream, 1):
             if not line.strip():
                 continue
@@ -45,8 +50,36 @@ def read_metadata(pred_path: Path) -> dict:
     return metadata
 
 
+def verify_reference(data_path: Path, contents: bytes, metadata: dict) -> dict:
+    """Compare the bytes that T2 will score with the T1 input manifest digest."""
+    actual_md5 = hashlib.md5(contents, usedforsecurity=False).hexdigest()
+    check = {"path": str(data_path), "md5": actual_md5}
+    if "data_files" not in metadata:
+        return {**check, "status": "unverified", "reason": "no_t1_manifest_digest"}
+
+    entries = metadata["data_files"]
+    if not isinstance(entries, list) or not entries or any(
+        not isinstance(entry, dict) or not isinstance(entry.get("md5"), str)
+        or re.fullmatch(r"[0-9a-fA-F]{32}", entry["md5"]) is None for entry in entries
+    ):
+        raise ValueError("T1 metadata data_files must be a nonempty list of manifest MD5 digests")
+    if len(entries) != 1:
+        # --data takes a single reference manifest. Verifying one member of a
+        # multi-manifest run would not verify the planned evaluation set.
+        raise ValueError("T1 metadata lists multiple manifests; the T2 single-manifest check cannot verify this run. "
+                         "Run T1/T2 separately per manifest or rerun T1 with one combined manifest.")
+    expected_md5 = entries[0]["md5"].lower()
+    if actual_md5 != expected_md5:
+        raise ValueError(f"{data_path}: reference MD5 mismatch (T1: {expected_md5}; T2: {actual_md5}). "
+                         "Use the original manifest or rerun T1 on the new manifest.")
+    return {**check, "status": "verified", "t1_md5": expected_md5}
+
+
 def score_files(pred_path: Path, data_path: Path, *, metadata: dict | None = None) -> dict:
-    references = read_jsonl(data_path)
+    metadata = read_metadata(pred_path) if metadata is None else metadata
+    contents = data_path.read_bytes()
+    reference_check = verify_reference(data_path, contents, metadata)
+    references = read_jsonl(data_path, contents=contents)
     if not references:
         raise ValueError(f"{data_path}: no reference records")
     predictions = read_jsonl(pred_path)
@@ -98,11 +131,12 @@ def score_files(pred_path: Path, data_path: Path, *, metadata: dict | None = Non
     errors = Counter(code for row in rows for code in row["error_codes"])
     worst = sorted(rows, key=lambda row: (row["metrics"]["score"], row["sample_id"]))[:20]
     return {
+        "reference_manifest": reference_check,
         "official_metrics": official,
         "validation_metrics": diagnostics.summarize(val_rows),
         "self_reference_metrics": ceiling,
         "normalized_to_ceiling": official["final_score"] / ceiling["final_score"] if ceiling["final_score"] else None,
-        "operational_metrics": diagnostics.operational_metrics(rows, read_metadata(pred_path) if metadata is None else metadata),
+        "operational_metrics": diagnostics.operational_metrics(rows, metadata),
         "breakdown_by_difficulty": diagnostics.breakdown(rows, "difficulty"),
         "breakdown_by_domain": diagnostics.breakdown(rows, "domain"),
         "breakdown_by_source": diagnostics.breakdown(rows, "source"),
@@ -130,6 +164,8 @@ def experiment_row(pred_path: Path, report: dict, metadata: dict) -> str:
     latency = operational["avg_latency_s"]
     sampling = metadata.get("sampling_params")
     notes = f"{official['num_samples']} evaluated; {report['prediction_coverage']['num_missing']} missing predictions"
+    if report["reference_manifest"]["status"] != "verified":
+        notes += "; reference manifest unverified"
     if metrics['num_samples'] != official['num_samples']:
         notes += f"; val columns exclude golden ({metrics['num_samples']} samples); validity/timing cover all inputs"
     row = [pred_path.stem, "", "", metadata.get("model", ""), "",
@@ -161,6 +197,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.exit(1, f"T2 error: {exc}\n")
 
     metrics, coverage = report["official_metrics"], report["prediction_coverage"]
+    if report["reference_manifest"]["status"] != "verified":
+        print("WARN: reference manifest unverified; no T1 data digest. Do not use this score to compare runs.", file=sys.stderr)
     print(f"Scored {metrics['num_samples']} samples ({coverage['num_missing']} missing predictions)")
     print(f"P1={metrics['score_p1']:.6f}  P2={metrics['score_p2']:.6f}  Final={metrics['final_score']:.6f}")
     operational = report["operational_metrics"]

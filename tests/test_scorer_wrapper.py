@@ -1,4 +1,5 @@
 """T2 score parity on CPU with temporary T1 and reference JSONL files."""
+import hashlib
 import json
 from statistics import mean
 
@@ -151,3 +152,74 @@ def test_refuses_to_overwrite_an_input(tmp_path, capsys):
     assert exc.value.code == 1
     assert "must not refer" in capsys.readouterr().err
     assert data.read_bytes() == original
+
+
+def manifest_md5(path):
+    return hashlib.md5(path.read_bytes(), usedforsecurity=False).hexdigest()
+
+
+@pytest.fixture
+def manifest_check_inputs(tmp_path):
+    answer = {"deposit_amount": "20.000.000 đ"}
+    data = write_jsonl(tmp_path / "val.jsonl", [reference("a_p1", P1, answer)])
+    pred = write_jsonl(tmp_path / "pred.jsonl", [prediction("a_p1", P1, answer)])
+    out = tmp_path / "scores.json"
+    return data, pred, out
+
+
+def write_run_metadata(pred, entries):
+    pred.with_suffix(".meta.json").write_text(json.dumps({"data_files": entries}), encoding="utf-8")
+
+
+@pytest.mark.parametrize("rename", [False, True])
+def test_manifest_bytes_match_even_with_a_different_path(manifest_check_inputs, capsys, rename):
+    data, pred, out = manifest_check_inputs
+    digest = manifest_md5(data)
+    write_run_metadata(pred, [{"path": str(data), "md5": digest}])
+    if rename:
+        data = data.rename(data.with_name("frozen_val_copy.jsonl"))
+    assert score.main(["--data", str(data), "--pred", str(pred), "--out", str(out)]) == 0
+    report = json.loads(out.read_bytes())
+    assert report["official_metrics"]["final_score"] == 1.0
+    assert report["reference_manifest"] == {"path": str(data), "md5": digest, "t1_md5": digest, "status": "verified"}
+    assert "unverified" not in capsys.readouterr().err
+
+
+def test_manifest_rejects_changed_labels_even_with_the_same_id(manifest_check_inputs, capsys):
+    data, pred, out = manifest_check_inputs
+    old_md5 = manifest_md5(data)
+    write_run_metadata(pred, [{"path": str(data), "md5": old_md5}])
+    write_jsonl(data, [reference("a_p1", P1, {"deposit_amount": "90.000.000 đ"})])
+    new_md5 = manifest_md5(data)
+    assert old_md5 != new_md5
+    with pytest.raises(SystemExit) as exc:
+        score.main(["--data", str(data), "--pred", str(pred), "--out", str(out)])
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert "reference MD5 mismatch" in err and old_md5 in err and new_md5 in err
+    assert not out.exists()
+
+
+def test_missing_manifest_digest_labels_report_as_debug_only(manifest_check_inputs, capsys):
+    data, pred, out = manifest_check_inputs
+    assert score.main(["--data", str(data), "--pred", str(pred), "--out", str(out)]) == 0
+    report = json.loads(out.read_bytes())
+    assert report["reference_manifest"] == {
+        "path": str(data), "md5": manifest_md5(data), "status": "unverified", "reason": "no_t1_manifest_digest",
+    }
+    captured = capsys.readouterr()
+    assert "Do not use this score to compare runs." in captured.err
+    assert "reference manifest unverified" in captured.out
+
+
+@pytest.mark.parametrize("bad_entries, expected_error", [
+    ([], "nonempty list"),
+    ([{"path": "val.jsonl"}], "nonempty list"),
+    ([{"md5": "not-a-digest"}], "nonempty list"),
+    ([{"md5": "0" * 32}, {"md5": "1" * 32}], "multiple manifests"),
+])
+def test_bad_or_multiple_manifest_entries_are_not_verified(manifest_check_inputs, bad_entries, expected_error):
+    data, pred, _ = manifest_check_inputs
+    write_run_metadata(pred, bad_entries)
+    with pytest.raises(ValueError, match=expected_error):
+        score.score_files(pred, data)
