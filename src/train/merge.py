@@ -40,17 +40,48 @@ def count_params(model_dir: Path) -> int:
     return total
 
 
-def lock_preprocessor(model_dir: Path, min_px: int, max_px: int) -> None:
-    p = model_dir / "preprocessor_config.json"
-    if not p.exists():
-        print("[warn] không có preprocessor_config.json")
-        return
-    cfg = json.loads(p.read_text(encoding="utf-8"))
-    if isinstance(cfg.get("size"), dict) and ("longest_edge" in cfg["size"] or "shortest_edge" in cfg["size"]):
+def _patch_image_proc(cfg: dict, min_px: int, max_px: int) -> None:
+    if isinstance(cfg.get("size"), dict) or "min_pixels" in cfg or "max_pixels" in cfg:
         cfg["size"] = {"shortest_edge": min_px, "longest_edge": max_px}
     cfg["min_pixels"], cfg["max_pixels"] = min_px, max_px
-    p.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"[preprocessor] khóa pixels [{min_px}, {max_px}]")
+
+
+def ensure_legacy_configs(model_dir: Path, base: str | None) -> None:
+    """transformers ≥ 5 gộp cấu hình vào processor_config.json; transformers 4.x (có thể là bản trên máy chấm)
+    lại cần preprocessor_config.json / video_preprocessor_config.json → chép bản gốc từ base nếu thiếu."""
+    for name in ("preprocessor_config.json", "video_preprocessor_config.json"):
+        if (model_dir / name).exists() or not base:
+            continue
+        try:
+            from huggingface_hub import hf_hub_download
+            src = Path(base) / name if Path(base).is_dir() else Path(hf_hub_download(base, name))
+            if src.exists():
+                (model_dir / name).write_bytes(src.read_bytes())
+                print(f"[compat] chép {name} từ {base}")
+        except Exception as e:  # noqa: BLE001
+            print(f"[warn] không lấy được {name} từ {base}: {e}")
+
+
+def lock_preprocessor(model_dir: Path, min_px: int, max_px: int) -> None:
+    """Khóa ngân sách pixel ở MỌI nơi processor có thể đọc (cả định dạng transformers 4.x lẫn 5.x)."""
+    done = []
+    p = model_dir / "preprocessor_config.json"
+    if p.exists():
+        cfg = json.loads(p.read_text(encoding="utf-8"))
+        _patch_image_proc(cfg, min_px, max_px)
+        p.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+        done.append(p.name)
+    p = model_dir / "processor_config.json"
+    if p.exists():
+        cfg = json.loads(p.read_text(encoding="utf-8"))
+        if isinstance(cfg.get("image_processor"), dict):
+            _patch_image_proc(cfg["image_processor"], min_px, max_px)
+            p.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+            done.append(p.name + "[image_processor]")
+    if done:
+        print(f"[preprocessor] khóa pixels [{min_px}, {max_px}] trong: {', '.join(done)}")
+    else:
+        print("[CẢNH BÁO] không tìm thấy cấu hình image processor để khóa pixel!")
 
 
 def disable_thinking(model_dir: Path) -> None:
@@ -82,6 +113,16 @@ def greedy_generation_config(model_dir: Path) -> None:
     cfg.update({"do_sample": False, "repetition_penalty": 1.0})
     p.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
     print("[generation_config] greedy mặc định")
+
+
+def resolve_base(adapter: Path, base: str | None) -> str | None:
+    if base:
+        return base
+    cfg = adapter / "adapter_config.json"
+    if not cfg.exists():
+        return None
+    b = json.loads(cfg.read_text())["base_model_name_or_path"]
+    return b.replace("-unsloth-bnb-4bit", "").replace("-bnb-4bit", "")
 
 
 def merge(adapter: Path, out: Path, base: str | None, dtype: str) -> None:
@@ -117,6 +158,7 @@ def main():
     out = Path(args.out)
     if not args.postprocess_only:
         merge(Path(args.adapter), out, args.base, args.dtype)
+    ensure_legacy_configs(out, resolve_base(Path(args.adapter), args.base))
     lock_preprocessor(out, args.min_pixels, args.max_pixels)
     disable_thinking(out)
     greedy_generation_config(out)
