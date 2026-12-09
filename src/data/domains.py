@@ -61,10 +61,13 @@ def line_items(rng, catalog: list[str], fmt: V.MoneyFmt, n=(2, 6), price=(5000, 
     return rows, total
 
 
-def printed_total(rng, total: int, step=1000, p_wrong=0.5) -> tuple[int, bool]:
+P_WRONG_TOTAL = 0.5  # build.py đặt theo preset (v3: 0.3 — đa số giấy tờ thật có tổng đúng, D-017)
+
+
+def printed_total(rng, total: int, step=1000, p_wrong=None) -> tuple[int, bool]:
     """Tổng in trên ảnh: đúng hoặc cố tình sai (để dạy is_total_valid). synth_v2: 50/50, độ lệch trải từ
     1 bước (khó thấy) tới 500 bước (lệch rõ) để model học được tín hiệu thay vì đoán (A1/E7)."""
-    if rng.random() < p_wrong:
+    if rng.random() < (P_WRONG_TOTAL if p_wrong is None else p_wrong):
         for _ in range(5):
             delta = rng.choice([-1, 1]) * rng.choice([1, 2, 5, 10, 20, 50, 100, 200, 500]) * step
             wrong = max(step, total + delta)
@@ -473,3 +476,9 @@ def inject_empty_field(doc: Doc, rng: random.Random, p: float = 0.35) -> Doc:
     doc.items.insert(pos, Field(lb, None, sem))
     doc.distractors = [d for d in doc.distractors if (d if isinstance(d, str) else d[0]) not in (sem if isinstance(sem, tuple) else (sem,))]
     return doc
+
+
+# Domain bổ sung cho synth_v3 (D-017). Import ở cuối file vì domains_v3 dùng helper định nghĩa phía trên.
+from .domains_v3 import NEW_DOMAINS  # noqa: E402
+
+DOMAINS.update(NEW_DOMAINS)

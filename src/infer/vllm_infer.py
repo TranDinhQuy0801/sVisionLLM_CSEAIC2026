@@ -30,6 +30,8 @@ def make_parser() -> argparse.ArgumentParser:
     parser.add_argument("--top_p", type=float, default=1.0)
     parser.add_argument("--max_tokens", type=int, default=2048)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--max_model_len", type=int, default=4096,
+                        help="ngữ cảnh tối đa của engine; ảnh (≤1024) + prompt + max_tokens phải lọt vào (dùng 8192 khi max_tokens 4096)")
     parser.add_argument("--limit", type=int, help="Total records in input order, not per file")
     return parser
 
@@ -202,7 +204,7 @@ def run(args: argparse.Namespace, *, runtime=None) -> dict:
     conversations = [prepare_messages(record, prompts) for record in records]
 
     runtime = load_vllm() if runtime is None else runtime
-    engine_args = {"limit_mm_per_prompt": {"image": 1}, "max_model_len": 4096, "dtype": "auto"}
+    engine_args = {"limit_mm_per_prompt": {"image": 1}, "max_model_len": getattr(args, "max_model_len", 4096), "dtype": "auto"}
     sampling_args = {"temperature": args.temperature, "top_p": args.top_p, "max_tokens": args.max_tokens}
     engine = runtime.LLM(model=args.model, **engine_args)
     sampling = runtime.SamplingParams(**sampling_args)

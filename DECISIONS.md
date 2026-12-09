@@ -96,6 +96,16 @@ Ghi theo dạng: **bối cảnh → quyết định → lý do → khi nào xem 
 - **Kết luận:** v1 chịu được hầu hết nhiễu tổng hợp; không nhiễu đơn lẻ nào giải thích được LB 84% → nguyên nhân chính nhiều khả năng là **loại tài liệu / nhãn / bố cục chưa gặp** (B2) → domain mới của Long + đa dạng nhãn là ưu tiên số 1.
 - **Quyết định:** preset v2: bảng 12–30 dòng 12% · đổi nhãn 15% · bỏ trống nhiều 10% · che cục bộ giảm 20% → 10%. `max_length` 3072 → 5120, `per_device_bs` 2. Suy luận và form nộp: **max_tokens 4096**.
 
+## D-017 · Run 3: sửa chỗ v2 thua v1, quay về công thức LoRA chỉ LLM
+- **Ngày:** 10/12/2026 · **Trạng thái:** Đã chốt, train qua đêm
+- **Kết quả Run 2 (v2, `261209-1711_qwen3vl2b_synthv2_vis_r16_final`) so với v1:** val 0,9608 vs 0,9639. Probe: thắng rõ `long_table` +0,067, `negative` +0,037, `label_para` +0,013; thua nhẹ diện rộng (`clean` −0,006, `dense` −0,009, `lowres` −0,010); thua rõ ở (a) `is_total_valid` đúng 64% → 44% (dữ liệu 50/50 xóa tiên nghiệm "đa số đúng", model vẫn không cộng được), (b) bố cục nhãn-nhỏ-nằm-trên-giá-trị (variant 4, chưa từng có trong train): E3 16 → 43, ghép nhầm nhãn–giá trị, (c) JSON hỏng 0,06% → 0,33%. LoRA ViT không cải thiện probe hình ảnh (`photo` −0,001).
+- **Quyết định (`--preset v3`, `configs/run3_qwen3vl2b.yaml`):**
+  - Bố cục 1–4 đều có trong train (val không còn đo bố cục chưa gặp; thước đo chính là LB + probe + REAL_VAL). 30% tài liệu có nhãn nhỏ/nhạt ở mọi bố cục.
+  - Tổng in sai 30% (`P_WRONG_TOTAL`); đổi nhãn giảm 15% → 8%; giữ negative P1, bảng dài, che cục bộ, ảnh chụp, viết tay, độ phân giải thấp.
+  - +10 domain (`src/data/domains_v3.py`): báo giá/đơn hàng, ủy nhiệm chi, kết quả xét nghiệm, hóa đơn nước/viễn thông, biên bản bàn giao, vé xe/tàu/máy bay, hóa đơn khách sạn, biên lai học phí, phiếu bảo hành/sửa chữa, biên lai chuyển khoản. Tổng 22 domain.
+  - LoRA chỉ LLM (như v1), 2 epoch, `max_length` 5120, bs 2.
+- **Chưa làm:** thử `min_pixels` 512 token (phóng to ảnh nhỏ) ở suy luận: không cần train lại, làm sau khi có Run 3.
+
 ---
 
 ## Trạng thái kiểm thử

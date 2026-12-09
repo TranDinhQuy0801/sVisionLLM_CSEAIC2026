@@ -1,0 +1,44 @@
+# Run 3 (D-017): synth_v3 (22 domain, bố cục 1–4 trong train, nhãn nhỏ/nhạt, tổng sai 30%) + công thức v1:
+# LoRA chỉ LLM, 2 epoch. Lý do: LoRA ViT ở Run 2 không cải thiện probe hình ảnh, Run 2 kém chính xác nhẹ ở diện rộng.
+# Trước khi train: python -m src.train.sft --config configs/run3_qwen3vl2b.yaml --check-only → [lora] chỉ có 'language'.
+run_name: qwen3vl2b_synthv3_r16
+base_model: unsloth/Qwen3-VL-2B-Instruct
+load_in_4bit: auto            # auto: QLoRA 4-bit nếu VRAM < 24 GB (T4), LoRA bf16 nếu ≥ 24 GB
+train_file: data/splits_v3/train.jsonl
+val_file: data/splits/val.jsonl         # vẫn chấm trên val cũ (md5 đã chốt) + probes
+prompts_dir: prompts
+output_root: outputs/checkpoints
+
+pixels:                       # 256..1024 visual tokens (05.2 §3.1) — merge.py ghi cùng giá trị vào preprocessor_config
+  min: 262144                 # 256 * 32 * 32
+  max: 1048576                # 1024 * 32 * 32
+max_length: 5120              # synth_v2 có bảng 12–30 dòng: JSON dài tới ~2.500 token + ảnh ≤1024 + prompt (D-016)
+audit_samples: 200            # số mẫu kiểm độ dài token trước khi train
+user_prompt_aug: 0.0          # Run 2a: đặt 0.3 + tạo prompts/user_variants.json
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.0
+  vision: false               # D-017: quay về công thức v1 (LoRA ViT không có lợi ở Run 2)
+  language: true
+  attention: true
+  mlp: true
+  rslora: false
+
+train:
+  epochs: 2                   # dữ liệu v3 đa dạng hơn nhiều synth_v1 (22 domain, 4 bố cục, 8 loại biến đổi) → 2 epoch ít nguy cơ học thuộc
+  lr: 2.0e-4
+  effective_bs: 16
+  per_device_bs: 2            # chuỗi tới 5120 token; train qua đêm nên ưu tiên an toàn VRAM (Run 2 bs2 đỉnh 15.8 GB)
+  warmup_ratio: 0.05
+  weight_decay: 0.01
+  scheduler: cosine
+  optim: adamw_8bit
+  max_grad_norm: 1.0
+  save_every_epoch_frac: 0.5
+  save_total_limit: 3
+  num_workers: 2
+  seed: 3407
+
+report_to: none               # "wandb" nếu muốn theo dõi đường cong loss

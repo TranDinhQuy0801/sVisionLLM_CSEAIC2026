@@ -27,6 +27,7 @@ from PIL import Image
 
 from .compile import LabelError, compile_p1, compile_p2, negative_p1
 from .degrade import degrade, downscale, make_negative, photo
+from . import domains as domains_mod
 from .domains import DOMAINS, inject_empty_field
 from .occlude import apply_targets, occlude, pick_targets
 from .probes import empty_heavy, label_paraphrase, long_table
@@ -42,10 +43,14 @@ INKS = ["#1b2a8f", "#0d2a6b", "#1a1a1a", "#203a9a"]
 # val đã chốt bằng md5 nên không bị ảnh hưởng). --preset v2 bật các bổ sung theo gợi ý BTC (D-013).
 PRESETS = {
     "v1": dict(neg=0.05, p_occlude=0.0, p_photo=0.0, p_lowres=0.0, p_hand=0.0, p1_negative=False,
-               p_long=0.0, p_empty=0.0, p_label=0.0),
+               p_long=0.0, p_empty=0.0, p_label=0.0, p_faint=0.0, p_wrong_total=0.5, train_variants=TRAIN_VARIANTS),
     # v2 chỉnh theo probe v1 (D-016): bảng dài là lỗ hổng lớn nhất; che cục bộ v1 đã xử lý khá → giảm còn 10%
     "v2": dict(neg=0.07, p_occlude=0.10, p_photo=0.45, p_lowres=0.10, p_hand=0.12, p1_negative=True,
-               p_long=0.12, p_empty=0.10, p_label=0.15),
+               p_long=0.12, p_empty=0.10, p_label=0.15, p_faint=0.0, p_wrong_total=0.5, train_variants=TRAIN_VARIANTS),
+    # v3 (D-017): sửa chỗ v2 thua v1 — bố cục nhãn-trên-giá-trị (variant 4) vào train, nhãn nhỏ/nhạt ở mọi bố cục,
+    # tổng sai 30% (model không cộng được → giữ tiên nghiệm "đa số đúng"), đổi nhãn giảm còn 8%, + 10 domain mới
+    "v3": dict(neg=0.07, p_occlude=0.10, p_photo=0.40, p_lowres=0.10, p_hand=0.10, p1_negative=True,
+               p_long=0.10, p_empty=0.10, p_label=0.08, p_faint=0.30, p_wrong_total=0.30, train_variants=(1, 2, 3, 4)),
 }
 
 
@@ -92,10 +97,11 @@ def main():
     args = ap.parse_args()
     cfg = dict(PRESETS[args.preset])
     for k in cfg:
-        v = getattr(args, k)
+        v = getattr(args, k, None)
         if v is not None:
             cfg[k] = bool(v) if k == "p1_negative" else v
     dist = diff_dist(cfg["neg"])
+    domains_mod.P_WRONG_TOTAL = cfg["p_wrong_total"]
     weights = json.loads(args.domain_weights) if args.domain_weights else {}
 
     out = Path(args.out)
@@ -121,7 +127,7 @@ def main():
                 split = "train" if i < n_train else "val"
                 rng = random.Random(seed_for(args.seed, dom, i))
                 base_id = f"{source}_{dom}_{i:05d}"
-                variant = VAL_VARIANT if split == "val" else rng.choice(TRAIN_VARIANTS)
+                variant = VAL_VARIANT if split == "val" else rng.choice(cfg["train_variants"])
                 difficulty = pick_difficulty(rng, dist)
                 aug = []
                 try:
@@ -148,6 +154,10 @@ def main():
                     continue
 
                 style = sample_style(rng, doc, variant)
+                if rng.random() < cfg["p_faint"]:  # nhãn nhỏ / nhạt / xám như form in mờ, app ngân hàng, vé
+                    style.update(lb_scale=rng.choice([0.72, 0.8, 0.88]), lb_op=rng.choice([0.5, 0.6, 0.7, 0.85]),
+                                 lb_extra=rng.choice(["", "text-transform:none", "letter-spacing:.3px"]))
+                    aug.append("faint")
                 if difficulty != "negative" and rng.random() < cfg["p_hand"]:
                     style.update(webfont=rng.choice(HAND_FONTS), hand_values=True, ink=rng.choice(INKS))
                     aug.append("hand")

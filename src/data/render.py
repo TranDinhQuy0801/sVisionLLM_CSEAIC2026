@@ -31,7 +31,7 @@ body{margin:0;background:{{s.page_bg}};}
 .hfield{white-space:nowrap}
 .title{text-align:center;font-weight:700;font-size:{{s.fs*s.title_scale}}px;margin:{{s.gap}}px 0 {{s.gap}}px;letter-spacing:{{s.title_ls}}px}
 .f{margin:{{s.fgap}}px 0}
-.lb{font-weight:{{s.lb_weight}}}
+.lb{font-weight:{{s.lb_weight}};font-size:{{s.lb_scale|default(1)}}em;opacity:{{s.lb_op|default(1)}};{{s.lb_extra|default("")}}}
 .grid2{display:grid;grid-template-columns:1fr 1fr;column-gap:22px}
 .kv{border-collapse:collapse;width:100%;margin:4px 0}
 .kv td{border:1px solid {{s.line}};padding:3px 6px;vertical-align:top}
