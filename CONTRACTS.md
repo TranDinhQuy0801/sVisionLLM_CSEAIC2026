@@ -31,6 +31,7 @@ Mọi tập dữ liệu (golden, tự sinh, public) đều quy về **một đ�
 | `source` | str | `golden`, `synth_vN`, `mcocr`, ... để lọc/thống kê |
 
 Một ảnh có thể sinh **2 record** (p1 và p2) dùng chung file ảnh.
+Trường phụ được phép (module khác có thể bỏ qua): `split`, `group_id`, `template_variant`, `difficulty_raw` (xem DECISIONS.md D-010).
 Nhãn Phần 2 phải đúng guideline gán nhãn trong `research/` (Long phụ trách).
 
 ## 2. Tách tập
@@ -43,6 +44,7 @@ Nhãn Phần 2 phải đúng guideline gán nhãn trong `research/` (Long phụ 
 - `prompts/user_part1.txt` (có `{schema}`), `prompts/user_part2.txt`: user prompt.
   ⚠️ **GIẢ ĐỊNH**: lấy từ notebook BTC, chờ BTC xác nhận user prompt thật khi chấm.
 - Train và infer **bắt buộc đọc từ chính các file này**, không hard-code prompt trong code.
+- Ghép prompt + xử lý ảnh: dùng chung `src/prompting.py` (`build_messages`, `load_image`) cho cả train lẫn infer.
 - Đổi prompt = thí nghiệm mới → ghi EXPERIMENTS.md.
 
 ## 4. Đầu ra suy luận (predictions)
@@ -82,3 +84,4 @@ Mỗi module chỉ giao tiếp qua file theo các mục trên. Chữ ký CLI d�
 
 ## Nhật ký thay đổi hợp đồng
 - 09/12/2026: khởi tạo.
+- 09/12/2026: thêm trường phụ record (mục 1) và module dùng chung `src/prompting.py` (mục 3).

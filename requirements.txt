@@ -22,6 +22,7 @@ unsloth_zoo; sys_platform == "linux"
 # --- Xử lý ảnh / input cho Qwen2-VL ---
 pillow
 qwen-vl-utils
+opencv-python-headless   # làm nhiễu ảnh (phối cảnh) khi sinh dữ liệu
 
 # --- Scorer chính thức (Levenshtein + Hungarian matching) ---
 numpy
