@@ -1,5 +1,7 @@
 # OPEN_ISSUES.md: Vấn đề tồn đọng sau Run 1 (09/12/2026, 18:30)
 
+> Hiện trạng mới nhất (09/12 23:00) và phân công: `docs/tasks/STATUS.md`, `LONG.md`, `THO.md`.
+
 > Tổng hợp từ: train Run 1, chấm vLLM 3 model trên val (357 mẫu), soi 20 mẫu tệ nhất, review PR #1.
 > Số liệu: `EXPERIMENTS.md`; báo cáo đầy đủ: `outputs/scores/261209-1008_run1_final.json` (Drive).
 > Mỗi vấn đề: **bằng chứng → giả thuyết → việc cần làm → cách kiểm chứng**. Ai nhận việc thì ghi tên vào cột Người.
