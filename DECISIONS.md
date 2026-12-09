@@ -90,6 +90,12 @@ Ghi theo dạng: **bối cảnh → quyết định → lý do → khi nào xem 
 - **Ngày:** 09/12/2026 · **Trạng thái:** Đã chốt cho Vòng 1
 - **Lý do:** Vòng 1 đóng 11/12, chỉ kịp 1 vòng SFT. GRPO với VLM phải sinh nhiều output/ảnh, chậm và khó ổn định. DPO (chosen = GT, rejected = output sai của chính model) chỉ làm nếu SFT v2 xong và còn thời gian sáng 11/12. Vòng 2 dùng lại model lượt nộp cuối Vòng 1.
 
+## D-016 · Chỉnh synth_v2 theo kết quả probe của v1
+- **Ngày:** 09/12/2026 · **Trạng thái:** Đã chốt
+- **Dữ liệu:** probe v1 (max_tokens 2048). Đọc theo khoảng cách tới trần (trần = GT chấm với chính nó; probe nhiều `null` có trần < 1). clean 0.987/0.989 · `long_table` gap 0.19 (7% cắt cụt, E4=30, E6=44) · `negative` 0.07 (P2 đúng `{}`, P1 bịa dòng bảng) · `photo` 0.055 · `lowres` 0.036 · `label_para` 0.027 · che cục bộ ~0.01 · `empty_heavy` 0.02 (E2=17). `is_total_valid` đúng 62,5%, GT=False bị đoán `true` 60/72.
+- **Kết luận:** v1 chịu được hầu hết nhiễu tổng hợp; không nhiễu đơn lẻ nào giải thích được LB 84% → nguyên nhân chính nhiều khả năng là **loại tài liệu / nhãn / bố cục chưa gặp** (B2) → domain mới của Long + đa dạng nhãn là ưu tiên số 1.
+- **Quyết định:** preset v2: bảng 12–30 dòng 12% · đổi nhãn 15% · bỏ trống nhiều 10% · che cục bộ giảm 20% → 10%. `max_length` 3072 → 5120, `per_device_bs` 2. Suy luận và form nộp: **max_tokens 4096**.
+
 ---
 
 ## Trạng thái kiểm thử

@@ -29,6 +29,7 @@ from .compile import LabelError, compile_p1, compile_p2, negative_p1
 from .degrade import degrade, downscale, make_negative, photo
 from .domains import DOMAINS, inject_empty_field
 from .occlude import apply_targets, occlude, pick_targets
+from .probes import empty_heavy, label_paraphrase, long_table
 from .qc import check_record, compact
 from .render import Renderer, sample_style, to_html
 
@@ -40,8 +41,11 @@ INKS = ["#1b2a8f", "#0d2a6b", "#1a1a1a", "#203a9a"]
 # Giá trị mặc định ≈ synth_v1 (cùng phân phối, nhưng không tái tạo bit-exact synth_v1 cũ vì thứ tự rng đã đổi;
 # val đã chốt bằng md5 nên không bị ảnh hưởng). --preset v2 bật các bổ sung theo gợi ý BTC (D-013).
 PRESETS = {
-    "v1": dict(neg=0.05, p_occlude=0.0, p_photo=0.0, p_lowres=0.0, p_hand=0.0, p1_negative=False),
-    "v2": dict(neg=0.07, p_occlude=0.20, p_photo=0.45, p_lowres=0.10, p_hand=0.12, p1_negative=True),
+    "v1": dict(neg=0.05, p_occlude=0.0, p_photo=0.0, p_lowres=0.0, p_hand=0.0, p1_negative=False,
+               p_long=0.0, p_empty=0.0, p_label=0.0),
+    # v2 chỉnh theo probe v1 (D-016): bảng dài là lỗ hổng lớn nhất; che cục bộ v1 đã xử lý khá → giảm còn 10%
+    "v2": dict(neg=0.07, p_occlude=0.10, p_photo=0.45, p_lowres=0.10, p_hand=0.12, p1_negative=True,
+               p_long=0.12, p_empty=0.10, p_label=0.15),
 }
 
 
@@ -80,6 +84,9 @@ def main():
     ap.add_argument("--p-photo", type=float, default=None, help="tỉ lệ ảnh hard đi nhánh ảnh chụp điện thoại")
     ap.add_argument("--p-lowres", type=float, default=None, help="xác suất co ảnh xuống 520–720 px")
     ap.add_argument("--p-hand", type=float, default=None, help="xác suất giá trị viết tay (font web, mực xanh)")
+    ap.add_argument("--p-long", type=float, default=None, help="xác suất kéo bảng thành 12–30 dòng")
+    ap.add_argument("--p-empty", type=float, default=None, help="xác suất bỏ trống ~45%% trường (kỷ luật null)")
+    ap.add_argument("--p-label", type=float, default=None, help="xác suất đổi cách viết nhãn (dạy đọc nhãn, không học thuộc key)")
     ap.add_argument("--overwrite", action="store_true", help="cho phép ghi đè thư mục --out đã có records.jsonl")
     ap.add_argument("--p1-negative", type=int, choices=[0, 1], default=None, help="ảnh negative sinh thêm bản ghi P1 (mọi trường null)")
     args = ap.parse_args()
@@ -119,6 +126,21 @@ def main():
                 aug = []
                 try:
                     doc = inject_empty_field(make(rng), rng)
+                    if rng.random() < cfg["p_long"]:
+                        try:
+                            doc = long_table(doc, rng, make, dom, i, salt=f"train-long-{args.seed}", rows=(12, 30))
+                            aug.append("long")
+                        except LabelError:
+                            pass  # chủ đề không có bảng
+                    if rng.random() < cfg["p_label"]:
+                        try:
+                            doc = label_paraphrase(doc, rng)
+                            aug.append("label")
+                        except LabelError:
+                            pass
+                    if rng.random() < cfg["p_empty"]:
+                        doc = empty_heavy(doc, rng)
+                        aug.append("empty")
                     compile_p2(doc)  # bắt LabelError sớm, trước khi tốn công render
                 except LabelError as e:
                     stats["label_error"] += 1

@@ -12,7 +12,7 @@ output_root: outputs/checkpoints
 pixels:                       # 256..1024 visual tokens (05.2 §3.1) — merge.py ghi cùng giá trị vào preprocessor_config
   min: 262144                 # 256 * 32 * 32
   max: 1048576                # 1024 * 32 * 32
-max_length: 3072
+max_length: 5120              # synth_v2 có bảng 12–30 dòng: JSON dài tới ~2.500 token + ảnh ≤1024 + prompt (D-016)
 audit_samples: 200            # số mẫu kiểm độ dài token trước khi train
 user_prompt_aug: 0.0          # Run 2a: đặt 0.3 + tạo prompts/user_variants.json
 
@@ -33,7 +33,7 @@ train:
   epochs: 1                   # v1: 2 epoch → loss 0.0007, học thuộc template (LB thấp hơn val 13 điểm)
   lr: 2.0e-4
   effective_bs: 16
-  per_device_bs: auto         # T4: 2 · 24GB: 4 · ≥40GB: 8
+  per_device_bs: 2            # chuỗi dài hơn + LoRA ViT → giữ 2 cho an toàn VRAM trên L4 (accum tự = 8)
   warmup_ratio: 0.05
   weight_decay: 0.01
   scheduler: cosine

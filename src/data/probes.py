@@ -118,16 +118,16 @@ def empty_heavy(doc, rng, p=0.45):
     return doc
 
 
-def long_table(doc, rng, make, dom, i):
+def long_table(doc, rng, make, dom, i, salt="long_table", rows=(18, 35)):
     tables = [it for it in doc.items if isinstance(it, Table)]
     if not tables:
         raise LabelError("chủ đề không có bảng")
     t = tables[0]
-    target = rng.randint(18, 35)
+    target = rng.randint(*rows)
     k = 0
     while len(t.rows) < target and k < 60:
         k += 1
-        other = make(random.Random(seed_for("long_table", dom, i, k)))
+        other = make(random.Random(seed_for(salt, dom, i, k)))
         for ot in (x for x in other.items if isinstance(x, Table)):
             if len(ot.columns) == len(t.columns):
                 t.rows.extend(ot.rows[: target - len(t.rows)])
