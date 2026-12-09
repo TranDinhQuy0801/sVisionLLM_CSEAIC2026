@@ -68,6 +68,12 @@ def masking_check(collator, ds, tokenizer) -> None:
     text = tokenizer.decode(kept, skip_special_tokens=False) if hasattr(tokenizer, "decode") else \
         tokenizer.tokenizer.decode(kept, skip_special_tokens=False)
     print("[masking check] phần được tính loss:\n", text[:300], "...", text[-80:])
+    if "image_grid_thw" in batch:  # số visual token thực sự mà collator đưa vào model
+        thw = batch["image_grid_thw"][0].tolist()
+        n_vis = thw[0] * thw[1] * thw[2] // 4
+        print(f"[collator] image_grid_thw={thw} → {n_vis} visual tokens (kỳ vọng 256..1024, giống token audit)")
+        if n_vis < 200:
+            print("[CẢNH BÁO] Collator đang thu nhỏ ảnh quá mức → train/infer lệch độ phân giải!")
     assert text.lstrip().startswith("{"), "Masking sai: phần tính loss không bắt đầu bằng JSON đáp án"
 
 
@@ -104,7 +110,7 @@ def main():
         max_seq_length=cfg["max_length"])
     ip = getattr(processor, "image_processor", None)
     if ip is not None:  # khóa ngân sách pixel giống lúc suy luận (05.2)
-        if isinstance(getattr(ip, "size", None), dict) and "longest_edge" in ip.size:
+        if getattr(ip, "size", None) is not None:  # dict hoặc SizeDict (transformers ≥ 5)
             ip.size = {"shortest_edge": min_px, "longest_edge": max_px}
         for k, v in (("min_pixels", min_px), ("max_pixels", max_px)):
             try:  # transformers ≥ 5 dùng property chỉ-đọc suy ra từ `size` → bỏ qua
@@ -132,7 +138,10 @@ def main():
     print(f"[data] {len(ds)} mẫu train từ {cfg['train_file']}")
 
     try:
-        collator = UnslothVisionDataCollator(model, processor, train_on_responses_only=True,
+        # resize=None: KHÔNG để collator tự co ảnh về 512 px (mặc định "min" của Unsloth);
+        # ảnh đã được giới hạn pixel ở load_image() giống hệt lúc suy luận.
+        collator = UnslothVisionDataCollator(model, processor, resize=cfg.get("collator_resize", None),
+                                             train_on_responses_only=True,
                                              instruction_part="<|im_start|>user\n",
                                              response_part="<|im_start|>assistant\n")
     except TypeError:
