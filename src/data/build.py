@@ -80,6 +80,7 @@ def main():
     ap.add_argument("--p-photo", type=float, default=None, help="tỉ lệ ảnh hard đi nhánh ảnh chụp điện thoại")
     ap.add_argument("--p-lowres", type=float, default=None, help="xác suất co ảnh xuống 520–720 px")
     ap.add_argument("--p-hand", type=float, default=None, help="xác suất giá trị viết tay (font web, mực xanh)")
+    ap.add_argument("--overwrite", action="store_true", help="cho phép ghi đè thư mục --out đã có records.jsonl")
     ap.add_argument("--p1-negative", type=int, choices=[0, 1], default=None, help="ảnh negative sinh thêm bản ghi P1 (mọi trường null)")
     args = ap.parse_args()
     cfg = dict(PRESETS[args.preset])
@@ -91,6 +92,9 @@ def main():
     weights = json.loads(args.domain_weights) if args.domain_weights else {}
 
     out = Path(args.out)
+    if (out / "records.jsonl").exists() and not args.overwrite:
+        raise SystemExit(f"[dừng] {out} đã có records.jsonl (có thể đang được train/val dùng). "
+                         f"Đổi --out (vd data/synth_v2) hoặc thêm --overwrite nếu chắc chắn.")
     (out / "images").mkdir(parents=True, exist_ok=True)
     source = args.source or out.name
     domains = args.domains or list(DOMAINS)

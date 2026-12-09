@@ -31,6 +31,12 @@ def _font(size: int):
     return ImageFont.load_default()
 
 
+def _ri(rng: random.Random, lo: int, hi: int) -> int:
+    """randint an toàn: ảnh hẹp (hóa đơn in nhiệt) có thể làm hi < lo → lấy hi (dấu nằm sát mép)."""
+    hi = max(0, hi)
+    return rng.randint(min(lo, hi), hi)
+
+
 def stamp(rng: random.Random, img: Image.Image, hard: bool) -> Image.Image:
     w, h = img.size
     r = int(min(w, h) * rng.uniform(0.09, 0.16)) or 20
@@ -49,10 +55,10 @@ def stamp(rng: random.Random, img: Image.Image, hard: bool) -> Image.Image:
     d.polygon(star, outline=col)
     layer = layer.rotate(rng.uniform(-30, 30), expand=True, resample=Image.BICUBIC)
     if hard:  # đè lên vùng nửa dưới (thường là số tiền/tổng)
-        x, y = rng.randint(0, max(1, w - layer.width)), rng.randint(h // 3, max(h // 3 + 1, h - layer.height))
+        x, y = _ri(rng, 0, w - layer.width), _ri(rng, h // 3, h - layer.height)
     else:     # góc phải dưới
-        x = rng.randint(max(0, int(w * .55)), max(1, w - layer.width))
-        y = rng.randint(max(0, int(h * .5)), max(1, h - layer.height))
+        x = _ri(rng, int(w * .55), w - layer.width)
+        y = _ri(rng, int(h * .5), h - layer.height)
     out = img.convert("RGBA")
     out.alpha_composite(layer, (max(0, x), max(0, y)))
     return out.convert("RGB")
@@ -216,9 +222,9 @@ def make_negative(rng: random.Random, rendered: Image.Image | None) -> Image.Ima
     kind = rng.choice(["blank", "blur", "noise", "overexposed"] if rendered is not None else ["blank", "noise"])
     if kind == "overexposed":  # lóa toàn trang: chữ cháy trắng, không đọc được gì
         a = np.asarray(rendered.convert("RGB")).astype(np.float32)
-        k = rng.uniform(0.02, 0.05)
+        k = rng.uniform(0.004, 0.012)  # gần như trắng hoàn toàn: không được còn bóng chữ
         a = a * k + 255 * (1 - k)
-        img = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(rng.uniform(2, 4)))
+        img = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(rng.uniform(4, 7)))
         img = lighting(rng, gaussian_noise(rng, img, rng.uniform(2, 6)), 0.1)
         return fit_long_edge(jpeg(rng, img, (70, 90)))
     if kind == "blank" or rendered is None:

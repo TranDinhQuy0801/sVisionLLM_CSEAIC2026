@@ -31,8 +31,12 @@ def main():
     ap.add_argument("--sources", nargs="+", required=True)
     ap.add_argument("--golden", default=None, help="data/golden/golden.jsonl → thêm vào val")
     ap.add_argument("--out", default="data/splits")
+    ap.add_argument("--overwrite", action="store_true", help="cho phép ghi đè val.jsonl đã có (val đã chốt md5!)")
     args = ap.parse_args()
     out = Path(args.out)
+    if (out / "val.jsonl").exists() and not args.overwrite:
+        raise SystemExit(f"[dừng] {out}/val.jsonl đã tồn tại và có thể là val ĐÃ CHỐT (CONTRACTS mục 2). "
+                         f"Dùng --out khác (vd data/splits_v2) hoặc --overwrite nếu chắc chắn.")
     out.mkdir(parents=True, exist_ok=True)
 
     buckets: dict[str, list[dict]] = {"train": [], "val": []}

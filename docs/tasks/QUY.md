@@ -40,6 +40,8 @@ pip install -U unsloth unsloth_zoo trl peft pyyaml rapidfuzz scipy
 
 ## Bước 2 · Sinh dữ liệu synth_v1
 
+> ⚠️ **ĐÃ CHẠY XONG ngày 09/12 — KHÔNG chạy lại.** Chạy lại sẽ ghi đè val đã chốt (md5 `1d72ac0f…`). Từ 09/12 tối `build.py` và `split.py` tự dừng nếu thư mục đích đã có dữ liệu. Bản gốc nằm trong `data.zip`. Việc mới: xem mục "Run 2" cuối file.
+
 ```bash
 python -m src.data.golden --out data/golden                    # 6 golden (chỉ dùng cho val, KHÔNG train)
 python -m src.data.build --out data/synth_v1 --n-train 190 --n-val 15 --seed 2026
