@@ -38,6 +38,16 @@ class LazyConvDataset:
         return {"messages": build_messages(r, img, self.prompts, with_answer=True, rng=rng, aug_p=self.aug_p)}
 
 
+def to_hf_dataset(lazy: LazyConvDataset):
+    """TRL ≥ 1.x bắt buộc `datasets.Dataset`: bọc chỉ số mẫu + transform đọc ảnh khi cần (vẫn lazy)."""
+    from datasets import Dataset as HFDataset
+    base = HFDataset.from_dict({"idx": list(range(len(lazy)))})
+
+    def tf(batch):
+        return {"messages": [lazy[i]["messages"] for i in batch["idx"]]}
+    return base.with_transform(tf)
+
+
 def make_run_id(cfg: dict) -> str:
     return f"{dt.datetime.now().strftime('%y%m%d-%H%M')}_{cfg['run_name']}"
 
@@ -62,7 +72,8 @@ def token_audit(processor, ds: LazyConvDataset, n: int, max_length: int, out: Pa
 
 def masking_check(collator, ds, tokenizer) -> None:
     """Giải mã các vị trí labels != -100 của 1 mẫu: phải bắt đầu bằng '{' và chỉ chứa JSON đáp án."""
-    batch = collator([ds[0]])
+    i = next((k for k, r in enumerate(ds.recs) if r["ground_truth_json"] != "{}"), 0)  # tránh mẫu negative "{}"
+    batch = collator([ds[i]])
     ids, lab = batch["input_ids"][0], batch["labels"][0]
     kept = ids[lab != -100]
     text = tokenizer.decode(kept, skip_special_tokens=False) if hasattr(tokenizer, "decode") else \
@@ -179,7 +190,7 @@ def main():
         dataset_text_field="", dataset_kwargs={"skip_prepare_dataset": True},
         max_length=cfg["max_length"], dataloader_num_workers=tcfg.get("num_workers", 2),
     )
-    trainer = SFTTrainer(model=model, tokenizer=processor, data_collator=collator, train_dataset=ds, args=sft_args)
+    trainer = SFTTrainer(model=model, tokenizer=processor, data_collator=collator, train_dataset=to_hf_dataset(ds), args=sft_args)
     print(f"[train] bs={bs} × accum={accum} · {steps_per_epoch} step/epoch · save mỗi {save_steps} step")
     res = trainer.train()
     print(f"[train] xong sau {res.metrics['train_runtime']:.0f}s · loss cuối {res.metrics.get('train_loss')}")
