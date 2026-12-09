@@ -138,15 +138,15 @@ def main():
     print(f"[data] {len(ds)} mẫu train từ {cfg['train_file']}")
 
     try:
-        # resize=None: KHÔNG để collator tự co ảnh về 512 px (mặc định "min" của Unsloth);
-        # ảnh đã được giới hạn pixel ở load_image() giống hệt lúc suy luận.
-        collator = UnslothVisionDataCollator(model, processor, resize=cfg.get("collator_resize", None),
+        # resize="max" = KHÔNG co ảnh (mặc định "min" của Unsloth co cạnh đầu tiên về 512 px khi model
+        # không khai báo image_size, như Qwen3-VL). Ảnh đã được giới hạn pixel ở load_image() giống lúc suy luận.
+        collator = UnslothVisionDataCollator(model, processor, resize=cfg.get("collator_resize", "max"),
                                              train_on_responses_only=True,
                                              instruction_part="<|im_start|>user\n",
                                              response_part="<|im_start|>assistant\n")
-    except TypeError:
-        raise SystemExit("Bản Unsloth quá cũ: cần UnslothVisionDataCollator hỗ trợ train_on_responses_only. "
-                         "Cập nhật: pip install -U unsloth unsloth_zoo")
+    except TypeError as e:
+        raise SystemExit(f"Không tạo được UnslothVisionDataCollator: {e}\n"
+                         "Nếu do thiếu tham số train_on_responses_only: pip install -U unsloth unsloth_zoo")
 
     stats = token_audit(processor, ds, cfg.get("audit_samples", 200), cfg["max_length"], out)
     masking_check(collator, ds, processor)
