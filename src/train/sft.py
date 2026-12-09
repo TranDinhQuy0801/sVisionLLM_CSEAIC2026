@@ -95,7 +95,7 @@ def main():
     min_px, max_px = cfg["pixels"]["min"], cfg["pixels"]["max"]
     vram = torch.cuda.get_device_properties(0).total_memory / 1024 ** 3
     load_4bit = cfg.get("load_in_4bit", "auto")
-    load_4bit = vram < 23 if load_4bit == "auto" else bool(load_4bit)
+    load_4bit = vram < 20 if load_4bit == "auto" else bool(load_4bit)  # T4 ~15 GiB, L4 ~22 GiB
     bf16 = torch.cuda.is_bf16_supported()
     print(f"[gpu] {torch.cuda.get_device_name(0)} · {vram:.0f} GB · 4bit={load_4bit} · bf16={bf16}")
 
@@ -104,11 +104,14 @@ def main():
         max_seq_length=cfg["max_length"])
     ip = getattr(processor, "image_processor", None)
     if ip is not None:  # khóa ngân sách pixel giống lúc suy luận (05.2)
-        if hasattr(ip, "size") and isinstance(ip.size, dict) and "longest_edge" in ip.size:
+        if isinstance(getattr(ip, "size", None), dict) and "longest_edge" in ip.size:
             ip.size = {"shortest_edge": min_px, "longest_edge": max_px}
         for k, v in (("min_pixels", min_px), ("max_pixels", max_px)):
-            if hasattr(ip, k):
+            try:  # transformers ≥ 5 dùng property chỉ-đọc suy ra từ `size` → bỏ qua
                 setattr(ip, k, v)
+            except AttributeError:
+                pass
+        print(f"[pixels] image processor size = {getattr(ip, 'size', None)}")
 
     model = FastVisionModel.get_peft_model(
         model,
@@ -148,7 +151,7 @@ def main():
     eff = tcfg.get("effective_bs", 16)
     bs = tcfg.get("per_device_bs", "auto")
     if bs == "auto":
-        bs = 2 if vram < 23 else (4 if vram < 39 else 8)
+        bs = 2 if vram < 20 else (4 if vram < 39 else 8)
     accum = max(1, eff // bs)
     steps_per_epoch = max(1, len(ds) // (bs * accum))
     save_steps = max(10, int(steps_per_epoch * tcfg.get("save_every_epoch_frac", 0.5)))
