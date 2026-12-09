@@ -1,15 +1,13 @@
-"""T2 core: join T1 predictions to reference records and call the BTC scorer."""
+"""T2: score T1 predictions with BTC metrics and separate diagnostics."""
 from __future__ import annotations
 
 import argparse
 import json
+from collections import Counter
 from pathlib import Path
-from statistics import mean
 
-from src.eval import scorer
-
-PART1 = "part1_schema_guided"
-PART2 = "part2_schema_induction"
+from src.eval import diagnostics, scorer
+from src.eval.diagnostics import PART1, PART2
 
 
 def read_jsonl(path: Path) -> dict[str, dict]:
@@ -34,7 +32,20 @@ def read_jsonl(path: Path) -> dict[str, dict]:
     return records
 
 
-def score_files(pred_path: Path, data_path: Path) -> dict:
+def read_metadata(pred_path: Path) -> dict:
+    path = pred_path.with_suffix(".meta.json")
+    if path == pred_path or not path.exists():
+        return {}
+    try:
+        metadata = json.loads(path.read_bytes())
+    except (ValueError, RecursionError) as exc:
+        raise ValueError(f"{path}: invalid T1 metadata: {exc}") from exc
+    if not isinstance(metadata, dict):
+        raise ValueError(f"{path}: T1 metadata must be a JSON object")
+    return metadata
+
+
+def score_files(pred_path: Path, data_path: Path, *, metadata: dict | None = None) -> dict:
     references = read_jsonl(data_path)
     if not references:
         raise ValueError(f"{data_path}: no reference records")
@@ -43,8 +54,8 @@ def score_files(pred_path: Path, data_path: Path) -> dict:
     if unexpected:
         raise ValueError(f"{pred_path}: unexpected sample_id(s) not in {data_path}: {', '.join(unexpected[:5])} (total: {len(unexpected)})")
 
-    official_rows = []
-    p2_rows = []
+    rows = []
+    ceiling_rows = []
     missing_ids = []
     for sample_id, reference in references.items():
         task = reference.get("task")
@@ -58,11 +69,11 @@ def score_files(pred_path: Path, data_path: Path) -> dict:
         if not isinstance(ground_truth, dict):
             raise ValueError(f"{data_path}: {sample_id}: ground_truth_json must be a JSON object encoded as a string")
 
-        if sample_id not in predictions:
+        prediction = predictions.get(sample_id)
+        if prediction is None:
             missing_ids.append(sample_id)
             pred = {}
         else:
-            prediction = predictions[sample_id]
             if prediction.get("task") != task:
                 raise ValueError(f"{pred_path}: {sample_id}: prediction task does not match reference {task!r}")
             pred = prediction.get("pred")
@@ -70,25 +81,65 @@ def score_files(pred_path: Path, data_path: Path) -> dict:
                 raise ValueError(f"{pred_path}: {sample_id}: pred must be a JSON object")
             # Use T1's parsed object as-is. raw, valid_json, and pure_json are
             # independent diagnostic signals, not overrides for the BTC scorer.
-        if task == PART1:
-            metrics = scorer.score_part1_sample(pred, ground_truth)
-        else:
-            metrics = scorer.score_part2_sample(pred, ground_truth)
-            p2_rows.append(metrics)
-        official_rows.append({"task": task, "metrics": metrics})
+        score_sample = scorer.score_part1_sample if task == PART1 else scorer.score_part2_sample
+        metrics = score_sample(pred, ground_truth)
+        ceiling_rows.append({"task": task, "metrics": score_sample(ground_truth, ground_truth)})
+        rows.append({
+            "sample_id": sample_id, "task": task, "metrics": metrics,
+            "gt": ground_truth, "pred": pred, "prediction": prediction,
+            "difficulty": reference.get("difficulty"), "domain": reference.get("domain"),
+            "source": reference.get("source"),
+            "error_codes": diagnostics.classify_errors(task, pred, ground_truth, prediction),
+        })
 
-    official = scorer.evaluate_predictions(official_rows)
-    # No P2 examples: zero matches the scorer's convention for score_p2.
-    official["score_p2_f1_schema"] = mean(m["f1_schema"] for m in p2_rows) if p2_rows else 0.0
-    official["score_p2_f1_pair"] = mean(m["f1_pair"] for m in p2_rows) if p2_rows else 0.0
+    official = diagnostics.summarize(rows)
+    ceiling = diagnostics.summarize(ceiling_rows)
+    val_rows = [row for row in rows if row["source"] != "golden"]
+    errors = Counter(code for row in rows for code in row["error_codes"])
+    worst = sorted(rows, key=lambda row: (row["metrics"]["score"], row["sample_id"]))[:20]
     return {
         "official_metrics": official,
+        "validation_metrics": diagnostics.summarize(val_rows),
+        "self_reference_metrics": ceiling,
+        "normalized_to_ceiling": official["final_score"] / ceiling["final_score"] if ceiling["final_score"] else None,
+        "operational_metrics": diagnostics.operational_metrics(rows, read_metadata(pred_path) if metadata is None else metadata),
+        "breakdown_by_difficulty": diagnostics.breakdown(rows, "difficulty"),
+        "breakdown_by_domain": diagnostics.breakdown(rows, "domain"),
+        "breakdown_by_source": diagnostics.breakdown(rows, "source"),
+        "error_taxonomy_counts": {code: errors[code] for code in diagnostics.ERROR_CODES},
+        "error_count_unit": "samples_per_code; a sample may have multiple codes",
+        "worst_samples": [
+            {"sample_id": row["sample_id"], "task": row["task"], "source": row["source"],
+             "score": row["metrics"]["score"], "gt": row["gt"], "pred": row["pred"],
+             "error_codes": row["error_codes"], "prediction_missing": row["prediction"] is None}
+            for row in worst
+        ],
         "prediction_coverage": {
             "num_present": len(predictions),
             "num_missing": len(missing_ids),
             "missing_sample_ids": missing_ids,
         },
     }
+
+
+def experiment_row(pred_path: Path, report: dict, metadata: dict) -> str:
+    """Match the columns in EXPERIMENTS.md without editing the log."""
+    official, operational = report["official_metrics"], report["operational_metrics"]
+    # Do not use a Golden-only smoke run to populate the val columns.
+    metrics = report["validation_metrics"]
+    latency = operational["avg_latency_s"]
+    sampling = metadata.get("sampling_params")
+    notes = f"{official['num_samples']} evaluated; {report['prediction_coverage']['num_missing']} missing predictions"
+    if metrics['num_samples'] != official['num_samples']:
+        notes += f"; val columns exclude golden ({metrics['num_samples']} samples); validity/timing cover all inputs"
+    row = [pred_path.stem, "", "", metadata.get("model", ""), "",
+           metadata.get("system_prompt_path", ""), sampling.get("max_tokens", "") if isinstance(sampling, dict) else "",
+           *(f"{metrics[key]:.6f}" for key in ("score_p1", "score_p2", "final_score")),
+           f"{operational['valid_json_rate']:.2%}", f"{latency:.6f}" if latency is not None else "",
+           "", "", notes]
+    if not metrics['num_samples']:
+        row[7:10] = ["", "", ""]
+    return "| " + " | ".join(str(field).replace("|", r"\|").replace("\n", " ").replace("\r", " ") for field in row) + " |"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -98,9 +149,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, required=True, help="Path for the score report JSON")
     args = parser.parse_args(argv)
     try:
-        if args.out.resolve() in (args.pred.resolve(), args.data.resolve()):
-            raise ValueError("--out must not refer to a prediction or reference file")
-        report = score_files(args.pred, args.data)
+        if args.out.resolve() in (args.pred.resolve(), args.data.resolve(), args.pred.with_suffix(".meta.json").resolve()):
+            raise ValueError("--out must not refer to a prediction, metadata, or reference file")
+        metadata = read_metadata(args.pred)
+        report = score_files(args.pred, args.data, metadata=metadata)
+        log_row = experiment_row(args.pred, report, metadata)
         payload = json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(payload, encoding="utf-8")
@@ -110,7 +163,16 @@ def main(argv: list[str] | None = None) -> int:
     metrics, coverage = report["official_metrics"], report["prediction_coverage"]
     print(f"Scored {metrics['num_samples']} samples ({coverage['num_missing']} missing predictions)")
     print(f"P1={metrics['score_p1']:.6f}  P2={metrics['score_p2']:.6f}  Final={metrics['final_score']:.6f}")
+    operational = report["operational_metrics"]
+    print(f"Valid JSON={operational['valid_json_rate']:.2%} | Pure JSON={operational['pure_json_rate']:.2%} | Truncated={operational['truncation_rate']:.2%}")
+    if operational["avg_latency_s"] is not None:
+        print(f"Timing: {operational['avg_latency_s']:.4f} s/image estimate ({operational['latency_method']}; "
+              f"{operational['timed_samples']} timed); 50/100 images: "
+              f"{operational['projected_seconds_50']:.2f}/{operational['projected_seconds_100']:.2f} s")
+    print("Errors by sample: " + " | ".join(f"{key}={value}" for key, value in report["error_taxonomy_counts"].items()))
     print(f"Report: {args.out}")
+    print("EXPERIMENTS.md row:")
+    print(log_row)
     return 0
 
 
