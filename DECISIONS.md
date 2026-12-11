@@ -120,3 +120,13 @@ Ghi theo dạng: **bối cảnh → quyết định → lý do → khi nào xem 
 ## Nhật ký
 - 09/12/2026: khởi tạo khi triển khai data → train → merge.
 - 09/12/2026 tối: LB 84,41 / 82,54 → D-013 (synth_v2, probes), D-014 (LoRA thị giác), D-015 (hoãn alignment).
+
+## D-018 · Run 4 chung kết: synth_v4 kiểu đề BTC + train tiếp từ v3 (11/12, đêm trước hạn 05:30)
+- **Bằng chứng:** 5 ground truth mẫu (TRAIN_TUTORIAL) của BTC cho thấy: định dạng tiền/ngày lẫn lộn theo TỪNG Ô trong cùng tài liệu
+  ("26.000đ" / "78.000 VNĐ" / "138,000 đ"; "22/03/2025" / "01-02-2025"); nhãn ghép "/" ("Chủ tài khoản / KH" → `chu_tai_khoan_kh`);
+  viết tắt dày (Số HĐ, HTTT, DVT, SL, DG, TC, Điểm QT); mã "TR-01-4115"; tên đảo thứ tự kiểu Faker; địa chỉ không dấu phẩy;
+  trường trộn chéo chủ đề; tổng in có thể sai; watermark đỏ "LƯU NỘI BỘ"/"BẢN SAO"; nền bàn xanh xám. synth_v1–v3 dùng 1 kiểu định dạng/tài liệu.
+- **Quyết định:** `src/data/domains_v4.py` (5 họ `btc_*` khớp 5 gói), `render.btc_style`, `degrade.btc_photo`, preset `v4`;
+  train TIẾP adapter v3 final (`init_adapter`), 1 epoch, lr 1e-4, + 900 ảnh v3 ôn bài; merge λ=1 và λ=0,8.
+- **Cổng nộp:** chỉ gửi link nếu thắng `v3-wise08` ≥ 0,01 trên `val_v4` (kiểu BTC, chưa train) và không tụt > 0,01 trên val cũ.
+  Không đạt → không gửi gì, BTC tự dùng v3-wise08 (84,38).

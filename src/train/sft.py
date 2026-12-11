@@ -179,6 +179,18 @@ def main():
     if lcfg.get("target_regex"):  # chỉ định module tường minh (vd để chắc chắn có merger/deepstack, D-014)
         peft_kw["target_modules"] = lcfg["target_regex"]
     model = FastVisionModel.get_peft_model(model, **peft_kw)
+    if cfg.get("init_adapter"):  # Run 4 (D-018): train tiếp từ adapter v3 thay vì LoRA khởi tạo mới
+        from peft import set_peft_model_state_dict
+        from safetensors.torch import load_file
+        sd = load_file(str(Path(cfg["init_adapter"]) / "adapter_model.safetensors"))
+        res = set_peft_model_state_dict(model, sd)
+        unexpected = list(getattr(res, "unexpected_keys", []) or [])
+        lora_params = {k: p for k, p in model.named_parameters() if "lora_" in k}
+        b_norm = sum(float(p.detach().float().abs().sum()) for k, p in lora_params.items() if "lora_B" in k)
+        print(f"[init] nạp {len(sd)} tensor từ {cfg['init_adapter']} · unexpected={len(unexpected)} · "
+              f"tham số LoRA={len(lora_params)} · |lora_B|={b_norm:.1f}")
+        if unexpected or len(sd) != len(lora_params) or b_norm == 0:
+            raise SystemExit(f"[init] adapter KHÔNG khớp cấu trúc LoRA hiện tại (unexpected {unexpected[:3]}) → dừng")
     cov = lora_coverage(model)
     print(f"[lora] số module có LoRA theo vùng: {dict(cov)}")
     if lcfg.get("vision", False):
@@ -226,7 +238,7 @@ def main():
     FastVisionModel.for_training(model)
     sft_args = SFTConfig(
         output_dir=str(out), per_device_train_batch_size=bs, gradient_accumulation_steps=accum,
-        num_train_epochs=tcfg["epochs"] if not args.overfit else 1, max_steps=40 if args.overfit else -1,
+        num_train_epochs=tcfg["epochs"] if not args.overfit else 1, max_steps=40 if args.overfit else int(tcfg.get("max_steps", -1)),
         learning_rate=float(tcfg["lr"]), warmup_ratio=tcfg.get("warmup_ratio", 0.05),
         lr_scheduler_type=tcfg.get("scheduler", "cosine"), optim=tcfg.get("optim", "adamw_8bit"),
         weight_decay=tcfg.get("weight_decay", 0.01), max_grad_norm=tcfg.get("max_grad_norm", 1.0),

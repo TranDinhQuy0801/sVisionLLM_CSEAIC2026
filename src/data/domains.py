@@ -482,3 +482,8 @@ def inject_empty_field(doc: Doc, rng: random.Random, p: float = 0.35) -> Doc:
 from .domains_v3 import NEW_DOMAINS  # noqa: E402
 
 DOMAINS.update(NEW_DOMAINS)
+
+# synth_v4 (D-018): 5 họ chủ đề theo phong cách bộ sinh đề của BTC (5 gói chung kết)
+from .domains_v4 import NEW_DOMAINS as V4_DOMAINS  # noqa: E402
+
+DOMAINS.update(V4_DOMAINS)

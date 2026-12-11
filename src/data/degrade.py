@@ -168,6 +168,30 @@ def photo(rng: random.Random, img: Image.Image) -> Image.Image:
     return fit_long_edge(img, 1100, 1500)
 
 
+DESK_BTC = [(96, 110, 124), (110, 125, 140), (84, 98, 112), (125, 138, 150), (70, 82, 96), (140, 150, 160)]
+
+
+def btc_photo(rng: random.Random, img: Image.Image) -> Image.Image:
+    """Như ảnh đề BTC: tờ giấy đặt trên bàn xanh xám, nghiêng nhẹ, phối cảnh nhẹ, có thể có dấu mộc, chất lượng khá."""
+    img = img.convert("RGB")
+    if rng.random() < 0.5:
+        img = stamp(rng, img, hard=False)
+    w, h = img.size
+    p = int(max(w, h) * rng.uniform(0.04, 0.10))
+    bg = Image.new("RGB", (w + 2 * p, h + 2 * p), rng.choice(DESK_BTC))
+    bg.paste(img, (p + _ri(rng, -p // 3, p // 3), p + _ri(rng, -p // 3, p // 3)))
+    img = bg
+    if rng.random() < 0.6:
+        img = perspective(rng, img, rng.uniform(0.02, 0.06))
+    img = img.rotate(rng.uniform(-4, 4), resample=Image.BICUBIC, fillcolor=rng.choice(DESK_BTC))
+    img = lighting(rng, img, rng.uniform(0.1, 0.25))
+    if rng.random() < 0.4:
+        img = img.filter(ImageFilter.GaussianBlur(rng.uniform(0.3, 0.8)))
+    img = gaussian_noise(rng, img, rng.uniform(2, 6))
+    img = jpeg(rng, img, (70, 90))
+    return fit_long_edge(img, 1100, 1600)
+
+
 def downscale(rng: random.Random, img: Image.Image, lo: int = 520, hi: int = 720, min_short: int = 260) -> Image.Image:
     """Ảnh độ phân giải thấp (chụp xa / nén). Không co nếu cạnh ngắn sẽ < min_short (hóa đơn in nhiệt hẹp)."""
     w, h = img.size

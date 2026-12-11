@@ -26,13 +26,13 @@ from pathlib import Path
 from PIL import Image
 
 from .compile import LabelError, compile_p1, compile_p2, negative_p1
-from .degrade import degrade, downscale, make_negative, photo
+from .degrade import btc_photo, degrade, downscale, make_negative, photo
 from . import domains as domains_mod
 from .domains import DOMAINS, inject_empty_field
 from .occlude import apply_targets, occlude, pick_targets
 from .probes import empty_heavy, label_paraphrase, long_table
 from .qc import check_record, compact
-from .render import Renderer, sample_style, to_html
+from .render import Renderer, btc_style, sample_style, to_html
 
 TRAIN_VARIANTS = (1, 2, 3)
 VAL_VARIANT = 4  # bố cục chỉ dùng cho val → đo tổng quát hóa sang mẫu lạ
@@ -51,6 +51,11 @@ PRESETS = {
     # tổng sai 30% (model không cộng được → giữ tiên nghiệm "đa số đúng"), đổi nhãn giảm còn 8%, + 10 domain mới
     "v3": dict(neg=0.07, p_occlude=0.10, p_photo=0.40, p_lowres=0.10, p_hand=0.10, p1_negative=True,
                p_long=0.10, p_empty=0.10, p_label=0.08, p_faint=0.30, p_wrong_total=0.30, train_variants=(1, 2, 3, 4)),
+    # v4 (D-018): 5 họ chủ đề kiểu đề BTC chung kết (--domains btc_*): bố cục BTC 85%, ảnh chụp nhẹ nền xanh xám 45%,
+    # tổng sai 35% (mẫu BTC có tổng sai), bỏ đổi nhãn (nhãn đã đa dạng sẵn: viết tắt, ghép "/")
+    "v4": dict(neg=0.05, p_occlude=0.06, p_photo=0.30, p_lowres=0.08, p_hand=0.04, p1_negative=True,
+               p_long=0.08, p_empty=0.06, p_label=0.0, p_faint=0.15, p_wrong_total=0.35, train_variants=(1, 2, 3, 4),
+               p_btc_style=0.85, p_btc_photo=0.45),
 }
 
 
@@ -154,6 +159,9 @@ def main():
                     continue
 
                 style = sample_style(rng, doc, variant)
+                if cfg.get("p_btc_style") and rng.random() < cfg["p_btc_style"]:
+                    style = btc_style(rng, doc)
+                    aug.append("btcstyle")
                 if rng.random() < cfg["p_faint"]:  # nhãn nhỏ / nhạt / xám như form in mờ, app ngân hàng, vé
                     style.update(lb_scale=rng.choice([0.72, 0.8, 0.88]), lb_op=rng.choice([0.5, 0.6, 0.7, 0.85]),
                                  lb_extra=rng.choice(["", "text-transform:none", "letter-spacing:.3px"]))
@@ -187,7 +195,10 @@ def main():
                 if difficulty == "negative":
                     img = make_negative(rng, rendered)
                 else:
-                    if difficulty == "hard" and rng.random() < cfg["p_photo"]:
+                    if cfg.get("p_btc_photo") and difficulty in ("medium", "hard") and rng.random() < cfg["p_btc_photo"]:
+                        img = btc_photo(rng, rendered)
+                        aug.append("btcphoto")
+                    elif difficulty == "hard" and rng.random() < cfg["p_photo"]:
                         img = photo(rng, rendered)
                         aug.append("photo")
                     else:

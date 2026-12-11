@@ -44,7 +44,8 @@ body{margin:0;background:{{s.page_bg}};}
 .tt{font-weight:700;margin:{{s.gap}}px 0 3px}
 table.t{border-collapse:collapse;width:100%}
 table.t th,table.t td{padding:{{s.cellpad}}px 5px;text-align:left;{{s.tborder}}}
-table.t th{font-weight:700;background:{{s.thbg}}}
+table.t th{font-weight:700;background:{{s.thbg}};color:{{s.thfg|default('inherit')}}}
+.rt{text-align:right}.rt .grid2{display:block}
 .sep{border-top:1px {{s.sep_style}} {{s.line}};margin:6px 0}
 .footer{font-style:italic;margin-top:{{s.gap}}px;{{'text-align:center' if s.center_footer else ''}}}
 .slogan{text-align:center;margin-top:8px;font-style:{{s.slogan_style}}}
@@ -75,7 +76,7 @@ table.t th{font-weight:700;background:{{s.thbg}}}
 {%- if title %}<div class="title">{{ title }}</div>{% endif -%}
 
 {%- for blk in blocks -%}
- {%- if blk.kind == 'fields' -%}{{ fields_block(blk.data) }}
+ {%- if blk.kind == 'fields' -%}{% if blk.right %}<div class="rt">{{ fields_block(blk.data) }}</div>{% else %}{{ fields_block(blk.data) }}{% endif %}
  {%- elif blk.kind == 'groups' -%}
   <div class="groups {{ 'col' if s.groups_col else '' }}">{% for g in blk.data %}<div class="grp"><div class="gt">{{ g.label }}{{ s.group_colon }}</div>{{ fields_block(g.fields) }}</div>{% endfor %}</div>
  {%- elif blk.kind == 'table' -%}{% set t = blk.data %}
@@ -144,6 +145,24 @@ def sample_style(rng: random.Random, doc: Doc, variant: int) -> dict:
     )
 
 
+THBG_BTC = [("#d9e2f3", None), ("#dbeafe", None), ("#e2efda", None), ("#fce4d6", None), ("#e7e6e6", None),
+            ("#1f4e79", "#ffffff"), ("#2f5597", "#ffffff"), ("#385723", "#ffffff"), ("#c00000", "#ffffff")]
+
+
+def btc_style(rng: random.Random, doc: Doc) -> dict:
+    """Bố cục kiểu đề BTC chung kết: header trái (tên + địa chỉ) & MST phải, tiêu đề giữa, trường 2 cột,
+    bảng có hàng tiêu đề tô màu, tổng căn phải, ghi chú nghiêng, watermark đỏ chéo."""
+    s = sample_style(rng, doc, rng.choice([1, 2, 2, 3]))
+    bg, fg = rng.choice(THBG_BTC)
+    s.update(font=rng.choice(["Arial", "Roboto", "Noto Sans", "Open Sans", "Segoe UI", "Tahoma", "Times New Roman", "Inter"]),
+             fallback="sans-serif", hdr_center=False, hl_weight=700, kv_mode="grid2" if rng.random() < 0.65 else "line",
+             thbg=bg, thfg=fg or "inherit", tborder=rng.choice(["border:1px solid #444", "border:1px solid #888", "border:1px solid #bbb"]),
+             post_table_right=rng.random() < 0.7, title_scale=rng.choice([1.4, 1.5, 1.7]), sep_after_header=rng.random() < 0.6,
+             center_footer=rng.random() < 0.3, wm_alpha=rng.choice([0.12, 0.18, 0.25, 0.32]), wm_rot=rng.randint(-40, -20),
+             colon=":", width=rng.randint(720, 900) if doc.layout_hint != "receipt" else s["width"])
+    return s
+
+
 def to_html(doc: Doc, style: dict) -> str:
     header_fields = [it for it in doc.items if isinstance(it, Field) and it.zone == "header"]
     blocks: list[dict] = []
@@ -153,8 +172,9 @@ def to_html(doc: Doc, style: dict) -> str:
                 continue
             if blocks and blocks[-1]["kind"] == "fields":
                 blocks[-1]["data"].append(it)
-            else:
-                blocks.append({"kind": "fields", "data": [it]})
+            else:  # khối trường ngay sau bảng (Tổng cộng...) căn phải nếu style yêu cầu (kiểu BTC)
+                right = bool(style.get("post_table_right")) and bool(blocks) and blocks[-1]["kind"] == "table"
+                blocks.append({"kind": "fields", "data": [it], "right": right})
         elif isinstance(it, Group):
             if blocks and blocks[-1]["kind"] == "groups" and len(blocks[-1]["data"]) < 2:
                 blocks[-1]["data"].append(it)

@@ -1,0 +1,45 @@
+# Run 4 (D-018) — chung kết: train TIẾP từ adapter v3 final trên synth_v4 (5 họ chủ đề kiểu đề BTC) + 1.000 ảnh v3 ôn bài.
+# Sau train: merge λ = 0,8 (WiSE-FT, như wise08 đang giữ điểm chung khảo 84,38) và λ = 1,0 → so trên val_v4 + val cũ.
+run_name: qwen3vl2b_synthv4_fromv3_r16
+base_model: unsloth/Qwen3-VL-2B-Instruct
+load_in_4bit: auto
+init_adapter: outputs/checkpoints/261209-2049_qwen3vl2b_synthv3_r16/final
+train_file: data/splits_v4/train.jsonl
+val_file: data/splits_v4/val.jsonl
+prompts_dir: prompts
+output_root: outputs/checkpoints
+
+pixels:
+  min: 262144
+  max: 1048576
+max_length: 5120
+audit_samples: 200
+user_prompt_aug: 0.0
+
+lora:                         # PHẢI giống hệt Run 3 để nạp được adapter v3
+  r: 16
+  alpha: 32
+  dropout: 0.0
+  vision: false
+  language: true
+  attention: true
+  mlp: true
+  rslora: false
+
+train:
+  epochs: 1
+  lr: 1.0e-4                  # thấp hơn Run 3 (2e-4): chỉnh tiếp, không học lại từ đầu
+  effective_bs: 16
+  per_device_bs: 2
+  warmup_ratio: 0.03
+  weight_decay: 0.01
+  scheduler: cosine
+  optim: adamw_8bit
+  max_grad_norm: 1.0
+  save_every_epoch_frac: 0.5  # checkpoint giữa chừng = phương án dự phòng nếu hết giờ
+  save_total_limit: 3
+  num_workers: 2
+  seed: 3407
+  # max_steps: 200            # bỏ comment nếu thiếu thời gian (cosine vẫn về 0 đúng lúc dừng)
+
+report_to: none
